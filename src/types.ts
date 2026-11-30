@@ -110,6 +110,7 @@ export interface UpgradeLevels {
 
 export interface CodexData {
   kills: Record<EnemyType, number>;
+  anomalies: Record<AnomalyKind, number>;
   materialsFound: Record<MaterialId, number>;
   maxCannonTier: number;
   maxDroneTier: number;
@@ -131,6 +132,8 @@ export interface GameState {
   modules: ModuleLevels;
   autoBeamEnabled: boolean;
   sfx: boolean;
+  bgm: boolean;
+  bgmVolume: number;
   materials: MaterialInventory;
   // Cannon (Multi-laser) tier (1-based)
   cannonTier: number;
@@ -290,6 +293,7 @@ export interface InterceptBeam {
   color: string;
   life: number;
   maxLife: number;
+  width?: number;
 }
 
 export interface HomingMissile {
@@ -336,6 +340,7 @@ export interface ClickRing {
   y: number;
   life: number;
   maxLife: number;
+  color?: string;
 }
 
 export interface FloatText {
@@ -408,6 +413,8 @@ export interface HudSnapshot {
   equippedModuleName: string;
   canAffordAnyModule: boolean;
   sfx: boolean;
+  bgm: boolean;
+  bgmVolume: number;
   materials: MaterialInventory;
   shieldHp: number;
   shieldMaxHp: number;
@@ -420,6 +427,8 @@ export interface HudSnapshot {
   beamCooldownMax: number;
   moduleCooldown: number;
   moduleCooldownMax: number;
+  modulePassiveChance: number;
+  moduleProcFlash: number;
   pendingDarkMatter: number;
   waveBanner: string;
   cannonTier: number;

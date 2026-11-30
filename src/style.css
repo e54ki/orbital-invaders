@@ -171,7 +171,7 @@ canvas {
   display: block;
   width: 100%;
   height: 100%;
-  cursor: crosshair;
+  cursor: none;
 }
 
 .banner {
@@ -1403,6 +1403,58 @@ button:disabled {
 .radial-gauge.mod-emp.is-ready .mod-ring {
   stroke: #6ee7b7;
   filter: drop-shadow(0 0 5px rgba(52, 211, 153, 0.85));
+}
+
+.radial-gauge.mod-chain .mod-ring {
+  stroke: rgba(168, 85, 247, 0.72);
+}
+
+.radial-gauge.mod-chain.is-proc .mod-ring {
+  stroke: #e9d5ff;
+  filter: drop-shadow(0 0 8px rgba(192, 132, 252, 0.95));
+}
+
+.radial-gauge.mod-nova .mod-ring {
+  stroke: rgba(251, 146, 60, 0.72);
+}
+
+.radial-gauge.mod-nova.is-proc .mod-ring {
+  stroke: #fef08a;
+  filter: drop-shadow(0 0 8px rgba(251, 146, 60, 0.95));
+}
+
+.radial-gauge.is-proc .radial-val {
+  color: #ffffff;
+  transform: scale(1.1);
+}
+
+.codex-anomaly-grid {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 8px;
+}
+
+.codex-anomaly-chip {
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+  padding: 10px 11px;
+  border-radius: 10px;
+  background: var(--panel-elev);
+  border: 1px solid rgba(232, 121, 249, 0.45);
+}
+
+.codex-anomaly-tag {
+  font-family: Consolas, ui-monospace, monospace;
+  font-size: 11px;
+  font-weight: 800;
+  color: #f0abfc;
+}
+
+@media (max-width: 700px) {
+  .codex-anomaly-grid {
+    grid-template-columns: 1fr;
+  }
 }
 
 .radial-val {

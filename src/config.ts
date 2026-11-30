@@ -288,7 +288,7 @@ export const ENEMY_META: Record<EnemyType, EnemyMeta> = {
     baseHp: 34,
     baseReward: 8,
     drops: '装甲片 / 量子コア',
-    note: 'Wave3から2連バースト弾・狙い撃ち弾を高回転で浴びせる中衛の主力アタッカー。'
+    note: 'Wave4から2連バースト弾・狙い撃ち弾を高回転で浴びせる中衛の主力アタッカー。'
   },
   commander: {
     type: 'commander',
@@ -335,7 +335,7 @@ export const ENEMY_META: Record<EnemyType, EnemyMeta> = {
     baseHp: 18,
     baseReward: 16,
     drops: '量子コア / プラズマ / クロノ / 星核(稀)',
-    note: '赤熱レティクル照準の後に超高威力（×2.8）レールガン弾を放つ危険機。防空か速攻撃破が必須。'
+    note: '赤熱レティクル照準の後に高威力（×2.2）レールガン弾を放つ危険機。防空か速攻撃破が有効。'
   },
   interceptor: {
     type: 'interceptor',
@@ -638,11 +638,11 @@ export function getDroneTier1CreditMultiplier(state: GameState): number {
 
 const DRONE_T1_RECIPES: readonly MaterialInventory[] = [
   { alloy: 0, quantum: 0, plasma: 0, chrono: 0, starcore: 0 },
-  { alloy: 4, quantum: 0, plasma: 0, chrono: 0, starcore: 0 },
-  { alloy: 9, quantum: 2, plasma: 0, chrono: 0, starcore: 0 },
-  { alloy: 16, quantum: 4, plasma: 0, chrono: 0, starcore: 0 },
-  { alloy: 26, quantum: 7, plasma: 1, chrono: 0, starcore: 0 },
-  { alloy: 40, quantum: 12, plasma: 3, chrono: 1, starcore: 0 }
+  { alloy: 3, quantum: 0, plasma: 0, chrono: 0, starcore: 0 },
+  { alloy: 7, quantum: 2, plasma: 0, chrono: 0, starcore: 0 },
+  { alloy: 12, quantum: 4, plasma: 0, chrono: 0, starcore: 0 },
+  { alloy: 19, quantum: 7, plasma: 1, chrono: 0, starcore: 0 },
+  { alloy: 30, quantum: 12, plasma: 3, chrono: 1, starcore: 0 }
 ];
 
 export function getDroneTier1MaterialCost(nextT1Index: number, state: GameState): MaterialInventory {
@@ -664,10 +664,10 @@ export function getDroneTier1MaterialCost(nextT1Index: number, state: GameState)
 
 // First T1 shield layer requires no plasma so players are never RNG-locked before Wave 10 mini-boss
 const SHIELD_T1_RECIPES: readonly MaterialInventory[] = [
-  { alloy: 10, quantum: 3, plasma: 0, chrono: 0, starcore: 0 },
-  { alloy: 22, quantum: 7, plasma: 1, chrono: 0, starcore: 0 },
-  { alloy: 40, quantum: 14, plasma: 4, chrono: 1, starcore: 0 },
-  { alloy: 68, quantum: 22, plasma: 8, chrono: 2, starcore: 0 }
+  { alloy: 6, quantum: 3, plasma: 0, chrono: 0, starcore: 0 },
+  { alloy: 14, quantum: 7, plasma: 1, chrono: 0, starcore: 0 },
+  { alloy: 24, quantum: 14, plasma: 4, chrono: 1, starcore: 0 },
+  { alloy: 36, quantum: 22, plasma: 8, chrono: 2, starcore: 0 }
 ];
 
 export function getShieldLayerMaterialCost(t1Count: number, state: GameState): MaterialInventory {
@@ -713,7 +713,7 @@ export function getBulletDamage(
 }
 
 export function getFireRate(level: number): number {
-  return 1.8 + (level - 1) * 0.22;
+  return 1.8 + (level - 1) * 0.25;
 }
 
 export function getDroneInterceptDamage(
@@ -728,18 +728,20 @@ export function getDroneInterceptDamage(
   return Math.round(base * getDroneTierMultiplier(tier));
 }
 
-export function getDroneMaxHp(level: number, tier = 1, clearedSectors = 0): number {
-  const base = (45 + (level - 1) * 10 * Math.pow(1.05, level - 1)) * getSectorDefenseMultiplier(clearedSectors);
+export function getDroneMaxHp(level: number, tier = 1, clearedSectors = 0, totalDarkMatter = 0): number {
+  const dmDefScale = Math.pow(getDmMultiplier(totalDarkMatter), 0.38);
+  const base =
+    (45 + (level - 1) * 10 * Math.pow(1.05, level - 1)) * getSectorDefenseMultiplier(clearedSectors) * dmDefScale;
   return Math.round(base * getDroneTierMultiplier(tier));
 }
 
 export function getEnemyBulletHp(globalWave: number, isBossOrTier: boolean | BossTier | null): number {
   const { early, late, sectorIdx } = getScalingFactors(globalWave);
-  const scale = Math.pow(1.265, early) * Math.pow(1.11, late) * Math.pow(2.2, sectorIdx);
-  let base = 40;
-  if (isBossOrTier === true || isBossOrTier === 'mini') base = 92;
-  else if (isBossOrTier === 'mid') base = 118;
-  else if (isBossOrTier === 'grand') base = 148;
+  const scale = Math.pow(1.235, early) * Math.pow(1.11, late) * Math.pow(2.2, sectorIdx);
+  let base = 34;
+  if (isBossOrTier === true || isBossOrTier === 'mini') base = 72;
+  else if (isBossOrTier === 'mid') base = 96;
+  else if (isBossOrTier === 'grand') base = 122;
   return Math.max(1, Math.round(base * scale));
 }
 
@@ -753,13 +755,17 @@ export function getEnemyBulletDamage(globalWave: number, isBossOrTier: boolean |
   return Math.max(1, Math.round(base * scale));
 }
 
-export function getShieldMaxHp(level: number, tier = 1, clearedSectors = 0): number {
-  const base = (100 + (level - 1) * 20 * Math.pow(1.055, level - 1)) * getSectorDefenseMultiplier(clearedSectors);
+export function getShieldMaxHp(level: number, tier = 1, clearedSectors = 0, totalDarkMatter = 0): number {
+  const dmDefScale = Math.pow(getDmMultiplier(totalDarkMatter), 0.38);
+  const base =
+    (100 + (level - 1) * 20 * Math.pow(1.055, level - 1)) * getSectorDefenseMultiplier(clearedSectors) * dmDefScale;
   return Math.round(base * getShieldTierMultiplier(tier));
 }
 
-export function getShieldRegenPerSec(level: number, tier = 1, clearedSectors = 0): number {
-  const base = (3 + (level - 1) * 0.65 * Math.pow(1.045, level - 1)) * getSectorDefenseMultiplier(clearedSectors);
+export function getShieldRegenPerSec(level: number, tier = 1, clearedSectors = 0, totalDarkMatter = 0): number {
+  const dmDefScale = Math.pow(getDmMultiplier(totalDarkMatter), 0.38);
+  const base =
+    (3 + (level - 1) * 0.65 * Math.pow(1.045, level - 1)) * getSectorDefenseMultiplier(clearedSectors) * dmDefScale;
   return base * getShieldTierMultiplier(tier);
 }
 
@@ -856,7 +862,7 @@ export function calculateBulkUpgrade(
 export function getPendingDarkMatter(globalWave: number, research?: ResearchLevels): number {
   if (globalWave < PRESTIGE_UNLOCK_WAVE) return 0;
   const sector = getSectorFromWave(globalWave);
-  const raw = Math.max(1, Math.floor(Math.pow(globalWave - 7, 1.45) * Math.pow(1.8, sector - 1)));
+  const raw = Math.max(1, Math.floor(Math.pow(globalWave - 6, 1.42) * Math.pow(1.8, sector - 1)));
   return Math.max(1, Math.round(raw * getDmGainMultiplier(research)));
 }
 
@@ -1016,7 +1022,7 @@ export const MODULE_DEFS: readonly ModuleDef[] = [
     max: 10,
     describe: (lv) => {
       const st = getEmpStats(Math.max(1, lv));
-      return `${st.cooldown.toFixed(1)}秒ごとに電磁波パルスを展開し敵弾を一斉削り（T1防空×${st.bulletDmgMult.toFixed(1)}）`;
+      return `${st.cooldown.toFixed(1)}秒ごとに電磁波パルスを展開し敵弾を一斉削り（最高Tierドローン防空×${st.bulletDmgMult.toFixed(1)}）`;
     }
   },
   {
@@ -1254,7 +1260,7 @@ export const UPGRADE_DEFS: readonly UpgradeDef[] = [
     category: 'base',
     name: '連射リアクター',
     baseCost: 28,
-    scale: 1.45,
+    scale: 1.36,
     max: 150,
     initialLevel: 1,
     describe: (lv) => `${getFireRate(lv).toFixed(1)} 発/秒`
@@ -1309,11 +1315,12 @@ export const UPGRADE_DEFS: readonly UpgradeDef[] = [
     id: 'droneArmor',
     category: 'drone',
     name: 'ドローン装甲強化',
-    baseCost: 65,
-    scale: 1.45,
+    baseCost: 50,
+    scale: 1.42,
     max: 300,
     initialLevel: 1,
-    describe: (lv, state) => `T1基準 耐久 HP ${formatNumber(getDroneMaxHp(lv, 1, state.highestSectorCleared))}`
+    describe: (lv, state) =>
+      `T1基準 耐久 HP ${formatNumber(getDroneMaxHp(lv, 1, state.highestSectorCleared, state.totalDarkMatter))}`
   },
 
   // 防衛ライン（Tier 1 増設 + 基本耐久強化）
@@ -1326,16 +1333,16 @@ export const UPGRADE_DEFS: readonly UpgradeDef[] = [
     max: 300,
     initialLevel: 1,
     describe: (lv, state) =>
-      `T1基準 1層HP ${formatNumber(getShieldMaxHp(lv, 1, state.highestSectorCleared))} / 回復 +${formatNumber(getShieldRegenPerSec(lv, 1, state.highestSectorCleared))}/s`
+      `T1基準 1層HP ${formatNumber(getShieldMaxHp(lv, 1, state.highestSectorCleared, state.totalDarkMatter))} / 回復 +${formatNumber(getShieldRegenPerSec(lv, 1, state.highestSectorCleared, state.totalDarkMatter))}/s`
   },
   {
     id: 'shieldLayers',
     category: 'defense',
     name: '防衛ライン増設 (T1)',
-    baseCost: 900,
-    scale: 3.2,
+    baseCost: 420,
+    scale: 2.35,
     max: SHIELD_TIER_CAP,
-    initialLevel: 0,
+    initialLevel: 1,
     unlockWave: SHIELD_LAYERS_UNLOCK_WAVE,
     costMultiplier: (state) => getShieldTier1CreditMultiplier(state),
     materialCost: (t1Count, state) => getShieldLayerMaterialCost(Math.max(1, t1Count), state),

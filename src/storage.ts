@@ -8,7 +8,16 @@ import {
   WAVES_PER_SECTOR,
   createEmptyMaterials
 } from './config';
-import type { CodexData, EnemyType, GameState, MaterialInventory, ModuleId, ModuleLevels, ResearchLevels } from './types';
+import type {
+  AnomalyKind,
+  CodexData,
+  EnemyType,
+  GameState,
+  MaterialInventory,
+  ModuleId,
+  ModuleLevels,
+  ResearchLevels
+} from './types';
 
 const STORAGE_KEY = 'orbital_invaders_project_v1';
 
@@ -37,9 +46,14 @@ export function createDefaultKills(): Record<EnemyType, number> {
   return kills;
 }
 
+export function createDefaultAnomalies(): Record<AnomalyKind, number> {
+  return { warp: 0, giant: 0, clone: 0 };
+}
+
 export function createDefaultCodex(): CodexData {
   return {
     kills: createDefaultKills(),
+    anomalies: createDefaultAnomalies(),
     materialsFound: createEmptyMaterials(),
     maxCannonTier: 1,
     maxDroneTier: 0,
@@ -63,6 +77,8 @@ export function createDefaultState(): GameState {
     modules: createDefaultModules(),
     autoBeamEnabled: true,
     sfx: false,
+    bgm: false,
+    bgmVolume: 0.65,
     materials: createEmptyMaterials(),
     cannonTier: 1,
     droneTiers: [0],
@@ -145,9 +161,19 @@ export function loadGameState(): GameState {
       mergedKills.miniBossBuster = Math.floor(legacyBossKills);
     }
 
+    const mergedAnomalies = createDefaultAnomalies();
+    const rawAnomalies = (parsedCodex?.anomalies ?? {}) as Record<string, number>;
+    for (const kind of ['warp', 'giant', 'clone'] as const) {
+      const val = rawAnomalies[kind];
+      if (typeof val === 'number' && Number.isFinite(val)) {
+        mergedAnomalies[kind] = Math.max(0, Math.floor(val));
+      }
+    }
+
     const cannonTier = Math.max(1, Math.floor(parsed.cannonTier ?? 1));
     const codex: CodexData = {
       kills: mergedKills,
+      anomalies: mergedAnomalies,
       materialsFound: normalizeMaterials(parsedCodex?.materialsFound),
       maxCannonTier: Math.max(parsedCodex?.maxCannonTier ?? 1, cannonTier),
       maxDroneTier: Math.max(parsedCodex?.maxDroneTier ?? 0, highestOwnedTier(droneTiers)),
@@ -188,6 +214,11 @@ export function loadGameState(): GameState {
         ? rawEq
         : (MODULE_IDS.find((id) => (modules[id] ?? 0) > 0) ?? null);
     const autoBeamEnabled = parsed.autoBeamEnabled !== false;
+    const bgm = Boolean(parsed.bgm);
+    const bgmVolume =
+      typeof parsed.bgmVolume === 'number' && Number.isFinite(parsed.bgmVolume)
+        ? Math.max(0.1, Math.min(1, parsed.bgmVolume))
+        : 0.65;
 
     return {
       ...base,
@@ -203,6 +234,8 @@ export function loadGameState(): GameState {
       equippedModule,
       modules,
       autoBeamEnabled,
+      bgm,
+      bgmVolume,
       cannonTier,
       codex,
       materials: normalizeMaterials(parsed.materials),

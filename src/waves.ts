@@ -415,20 +415,22 @@ export function buildWaveSpawn(
     }
   }
 
-  // Rare Glitch Anomaly mutation on normal waves (W5+, 12% chance per wave, max 1)
+  // Rare Glitch Anomaly mutation on normal waves (W5+, 12% chance per wave, max 1; exclude Aegis so no sub-boss-tier HP spike)
   let anomalyKind: AnomalyKind | undefined;
   if (globalWave >= 5 && enemies.length > 0 && Math.random() < 0.12) {
     const kinds: readonly AnomalyKind[] = ['warp', 'giant', 'clone'];
     anomalyKind = kinds[Math.floor(Math.random() * kinds.length)];
-    const target = enemies[Math.floor(Math.random() * enemies.length)];
+    const nonAegis = enemies.filter((e) => e.type !== 'aegis');
+    const pool = nonAegis.length > 0 ? nonAegis : enemies;
+    const target = pool[Math.floor(Math.random() * pool.length)];
     target.anomalyKind = anomalyKind;
     target.anomalyCloned = false;
     if (anomalyKind === 'giant') {
       target.w *= 1.95;
       target.h *= 1.95;
-      target.hp = Math.round(target.hp * 7.0);
+      target.hp = Math.round(target.hp * 5.2);
       target.maxHp = target.hp;
-      target.reward = Math.round(target.reward * 12);
+      target.reward = Math.round(target.reward * 10);
       target.anomalyTimer = 2.6;
     } else if (anomalyKind === 'warp') {
       target.w *= 1.32;

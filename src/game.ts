@@ -153,9 +153,16 @@ export class OrbitalInvadersGame {
 
   private turretX = 450;
   private fireCooldown = 0;
+  private readonly manualFireCooldownMax = 0.85;
   private manualFireCooldown = 0;
+  private readonly snipeCooldownMax = 2.6;
+  private snipeCooldown = 0;
+  private pointerX = 450;
+  private pointerY = 300;
+  private pointerOnCanvas = false;
   private nextVolleyId = 1;
   private moduleCooldown = 1.6;
+  private moduleProcFlash = 0;
   private fleetDir = 1;
   private animTimer = 0;
   private animFrame: 0 | 1 = 0;
@@ -213,6 +220,7 @@ export class OrbitalInvadersGame {
 
     this.state = loadGameState();
     this.sound.enabled = this.state.sfx;
+    this.sound.setBgmConfig(this.state.bgm, this.state.bgmVolume);
     this.processOfflineRewards();
     this.rebuildDefenseLayers(true);
     this.rebuildDroneUnits();
@@ -262,7 +270,7 @@ export class OrbitalInvadersGame {
 
     const dropMult =
       getSectorDropMultiplier(this.state.highestSectorCleared) * getResearchDropBonus(this.state.research);
-    const alloy = Math.floor(estimatedKills * 0.018 * dropMult);
+    const alloy = Math.floor(estimatedKills * 0.045 * dropMult);
     const quantum = Math.floor(estimatedKills * 0.011 * dropMult);
     const plasma = Math.floor(estimatedKills * 0.004 * dropMult);
     const chrono = this.state.wave >= 6 ? Math.floor(estimatedKills * 0.0022 * dropMult) : 0;
@@ -321,6 +329,9 @@ export class OrbitalInvadersGame {
     const rect = this.canvas.getBoundingClientRect();
     const x = ((clientX - rect.left) / rect.width) * this.width;
     const y = ((clientY - rect.top) / rect.height) * this.height;
+    this.pointerX = x;
+    this.pointerY = y;
+    this.pointerOnCanvas = true;
     const grabRadius = 56 * this.getUnitScale();
 
     for (const drop of this.drops) {
@@ -330,10 +341,17 @@ export class OrbitalInvadersGame {
     }
   }
 
-  public handleCanvasClick(clientX: number, clientY: number): void {
+  public handleCanvasPointerLeave(): void {
+    this.pointerOnCanvas = false;
+  }
+
+  public handleCanvasClick(clientX: number, clientY: number, button = 0): void {
     const rect = this.canvas.getBoundingClientRect();
     const x = ((clientX - rect.left) / rect.width) * this.width;
     const y = ((clientY - rect.top) / rect.height) * this.height;
+    this.pointerX = x;
+    this.pointerY = y;
+    this.pointerOnCanvas = true;
 
     const grabRadius = 72 * this.getUnitScale();
     for (const drop of this.drops) {
@@ -342,11 +360,141 @@ export class OrbitalInvadersGame {
       }
     }
 
-    if (this.transitionKind === null && this.manualFireCooldown <= 0) {
-      this.clickRings.push({ x, y, life: 0.32, maxLife: 0.32 });
-      this.firePlayerVolley({ x, y });
-      this.manualFireCooldown = 0.85;
+    if (this.transitionKind === null) {
+      if (button === 2) {
+        if (this.snipeCooldown <= 0) {
+          this.clickRings.push({ x, y, life: 0.42, maxLife: 0.42, color: '#22d3ee' });
+          this.spawnParticles(x, y, '#67e8f9', 8);
+          this.fireInstantSnipe({ x, y });
+          this.snipeCooldown = this.snipeCooldownMax;
+        }
+      } else if (this.manualFireCooldown <= 0) {
+        this.clickRings.push({ x, y, life: 0.38, maxLife: 0.38, color: '#facc15' });
+        this.spawnParticles(x, y, '#fde047', 8);
+        this.firePlayerVolley({ x, y });
+        this.manualFireCooldown = this.manualFireCooldownMax;
+      }
     }
+  }
+
+  private fireInstantSnipe(targetPt: Point): void {
+    const s = this.getUnitScale();
+    const originX = this.turretX;
+    const originY = this.height - 40;
+    const baseDmg =
+      getBulletDamage(
+        this.state.upgrades.damage,
+        this.state.totalDarkMatter,
+        this.state.highestSectorCleared,
+        this.state.cannonTier
+      ) * this.getOverclockMult();
+    const critChance = getCritChance(this.state.research);
+    const isCrit = critChance > 0 && Math.random() < critChance;
+    const dmg = baseDmg * 1.4 * (isCrit ? 2.5 : 1);
+
+    let impactX = targetPt.x;
+    let impactY = targetPt.y;
+    let hit = false;
+
+    // 1) Check enemy bullets near cursor first (precision point-defense snipe!)
+    let bestBulletIdx = -1;
+    let bestBulletDist = 28 * s;
+    for (let i = 0; i < this.enemyBullets.length; i++) {
+      const eb = this.enemyBullets[i];
+      const d = Math.hypot(eb.x - targetPt.x, eb.y - targetPt.y) - eb.r;
+      if (d < bestBulletDist) {
+        bestBulletDist = d;
+        bestBulletIdx = i;
+      }
+    }
+    if (bestBulletIdx !== -1) {
+      const eb = this.enemyBullets[bestBulletIdx];
+      impactX = eb.x;
+      impactY = eb.y;
+      hit = true;
+      this.damageEnemyBullet(bestBulletIdx, dmg * 1.35, '#fde047', '即撃墜!');
+    }
+
+    // 2) Otherwise check enemy hit near cursor (generous hit margin for crisp feel)
+    if (!hit) {
+      let bestEnemyIdx = -1;
+      let bestEnemyDist = Infinity;
+      const pad = 14 * s;
+      for (let i = 0; i < this.enemies.length; i++) {
+        const e = this.enemies[i];
+        if (
+          Math.abs(targetPt.x - e.x) <= e.w * 0.55 + pad &&
+          Math.abs(targetPt.y - e.y) <= e.h * 0.55 + pad
+        ) {
+          const d = Math.hypot(targetPt.x - e.x, targetPt.y - e.y);
+          if (d < bestEnemyDist) {
+            bestEnemyDist = d;
+            bestEnemyIdx = i;
+          }
+        }
+      }
+      if (bestEnemyIdx !== -1) {
+        const enemy = this.enemies[bestEnemyIdx];
+        impactX = enemy.x;
+        impactY = enemy.y;
+        hit = true;
+        this.spawnParticles(impactX, impactY, isCrit ? '#fef08a' : '#38bdf8', isCrit ? 16 : 11);
+        this.triggerOnHitModule(impactX, impactY, dmg, enemy);
+        if (this.damageEnemy(enemy, dmg, isCrit)) {
+          this.handleEnemyKilled(bestEnemyIdx);
+        }
+      }
+    }
+
+    if (!hit) {
+      this.spawnParticles(impactX, impactY, '#7dd3fc', 6);
+    }
+
+    // Draw prominent multi-layered instant railgun snipe beam + impact ring
+    this.interceptBeams.push({
+      x1: originX,
+      y1: originY,
+      x2: impactX,
+      y2: impactY,
+      color: isCrit ? 'rgba(250, 204, 21, 0.55)' : 'rgba(34, 211, 238, 0.52)',
+      life: 0.24,
+      maxLife: 0.24,
+      width: 11 * Math.min(1.25, s)
+    });
+    this.interceptBeams.push({
+      x1: originX,
+      y1: originY,
+      x2: impactX,
+      y2: impactY,
+      color: isCrit ? '#fde047' : '#22d3ee',
+      life: 0.2,
+      maxLife: 0.2,
+      width: 4.8 * Math.min(1.25, s)
+    });
+    this.interceptBeams.push({
+      x1: originX,
+      y1: originY,
+      x2: impactX,
+      y2: impactY,
+      color: '#ffffff',
+      life: 0.13,
+      maxLife: 0.13,
+      width: 2.2 * Math.min(1.25, s)
+    });
+    if (this.shockwaves.length < 18) {
+      this.shockwaves.push({
+        x: impactX,
+        y: impactY,
+        r: 4 * s,
+        maxR: (hit ? 30 : 20) * s,
+        color: isCrit ? '#fde047' : '#22d3ee',
+        life: 0.22,
+        maxLife: 0.22
+      });
+    }
+
+    this.addShake(isCrit ? 4.5 : 2.5, 0.1);
+    this.sound.playTone(isCrit ? 1280 : 980, 0.09, 'sawtooth', 0.065);
   }
 
   public triggerOrbitalBeam(): void {
@@ -447,18 +595,20 @@ export class OrbitalInvadersGame {
       this.state.upgrades[id] += plan.count;
 
       if (id === 'shield') {
+        const tdm = this.state.totalDarkMatter;
         for (const layer of this.layers) {
-          const oldMax = getShieldMaxHp(prevShieldLv, layer.tier, cleared);
-          const newMax = getShieldMaxHp(this.state.upgrades.shield, layer.tier, cleared);
+          const oldMax = getShieldMaxHp(prevShieldLv, layer.tier, cleared, tdm);
+          const newMax = getShieldMaxHp(this.state.upgrades.shield, layer.tier, cleared, tdm);
           layer.maxHp = newMax;
           if (layer.hp > 0) {
             layer.hp = Math.min(newMax, layer.hp + (newMax - oldMax));
           }
         }
       } else if (id === 'droneArmor') {
+        const tdm = this.state.totalDarkMatter;
         for (const drone of this.drones) {
-          const oldMax = getDroneMaxHp(prevArmorLv, drone.tier, cleared);
-          const newMax = getDroneMaxHp(this.state.upgrades.droneArmor, drone.tier, cleared);
+          const oldMax = getDroneMaxHp(prevArmorLv, drone.tier, cleared, tdm);
+          const newMax = getDroneMaxHp(this.state.upgrades.droneArmor, drone.tier, cleared, tdm);
           drone.maxHp = newMax;
           if (drone.respawnTimer <= 0) {
             drone.hp = Math.min(newMax, drone.hp + (newMax - oldMax));
@@ -732,6 +882,7 @@ export class OrbitalInvadersGame {
     this.beamActive = 0;
     this.moduleCooldown = 0;
     this.manualFireCooldown = 0;
+    this.snipeCooldown = 0;
     this.lastFormation = null;
     this.startWave(1);
     this.sound.playTone(660, 0.25, 'sine', 0.08);
@@ -825,9 +976,37 @@ export class OrbitalInvadersGame {
     this.emitHud();
   }
 
+  public cycleBgm(): void {
+    if (!this.state.bgm) {
+      this.state.bgm = true;
+      this.state.bgmVolume = 0.35;
+    } else if (this.state.bgmVolume < 0.5) {
+      this.state.bgmVolume = 0.65;
+    } else if (this.state.bgmVolume < 0.85) {
+      this.state.bgmVolume = 1.0;
+    } else {
+      this.state.bgm = false;
+      this.state.bgmVolume = 0.65;
+    }
+    this.sound.setBgmConfig(this.state.bgm, this.state.bgmVolume);
+    saveGameState(this.state);
+    this.emitHud();
+  }
+
+  public unlockAudio(): void {
+    this.sound.unlockAudio();
+  }
+
   public reset(): void {
+    const keepSfx = this.state.sfx;
+    const keepBgm = this.state.bgm;
+    const keepBgmVol = this.state.bgmVolume;
     this.state = createDefaultState();
+    this.state.sfx = keepSfx;
+    this.state.bgm = keepBgm;
+    this.state.bgmVolume = keepBgmVol;
     this.sound.enabled = this.state.sfx;
+    this.sound.setBgmConfig(this.state.bgm, this.state.bgmVolume);
     this.rebuildDefenseLayers(true);
     this.rebuildDroneUnits();
     this.bullets = [];
@@ -850,6 +1029,7 @@ export class OrbitalInvadersGame {
     this.beamActive = 0;
     this.moduleCooldown = 0;
     this.manualFireCooldown = 0;
+    this.snipeCooldown = 0;
     this.lastFormation = null;
     this.startWave(1);
     saveGameState(this.state);
@@ -938,11 +1118,12 @@ export class OrbitalInvadersGame {
     }
 
     const cleared = this.state.highestSectorCleared;
+    const tdm = this.state.totalDarkMatter;
     const next: DroneUnit[] = [];
     for (let i = this.state.droneTiers.length - 1; i >= 0; i--) {
       const tier = i + 1;
       const count = this.state.droneTiers[i] ?? 0;
-      const maxHp = getDroneMaxHp(this.state.upgrades.droneArmor, tier, cleared);
+      const maxHp = getDroneMaxHp(this.state.upgrades.droneArmor, tier, cleared, tdm);
       const existing = prevByTier.get(tier) ?? [];
       for (let k = 0; k < count; k++) {
         const reused = existing[k];
@@ -978,11 +1159,12 @@ export class OrbitalInvadersGame {
     }
 
     const cleared = this.state.highestSectorCleared;
+    const tdm = this.state.totalDarkMatter;
     const next: DefenseLayer[] = [];
     for (let i = this.state.shieldTiers.length - 1; i >= 0; i--) {
       const tier = i + 1;
       const count = this.state.shieldTiers[i] ?? 0;
-      const maxHp = getShieldMaxHp(this.state.upgrades.shield, tier, cleared);
+      const maxHp = getShieldMaxHp(this.state.upgrades.shield, tier, cleared, tdm);
       const existing = prevByTier.get(tier) ?? [];
       for (let k = 0; k < count; k++) {
         const reused = existing[k];
@@ -1001,7 +1183,7 @@ export class OrbitalInvadersGame {
     }
 
     if (next.length === 0) {
-      const maxHp = getShieldMaxHp(this.state.upgrades.shield, 1, cleared);
+      const maxHp = getShieldMaxHp(this.state.upgrades.shield, 1, cleared, tdm);
       next.push({ tier: 1, hp: maxHp, maxHp, flash: 0 });
     }
     this.layers = next;
@@ -1226,7 +1408,7 @@ export class OrbitalInvadersGame {
       return;
     }
     if (enemy.bossTier === 'mini') {
-      this.spawnDrop(enemy.x - 40, enemy.y, 'alloy', (tb + 2) * dropMult);
+      this.spawnDrop(enemy.x - 40, enemy.y, 'alloy', (tb * 3 + 4) * dropMult);
       this.spawnDrop(enemy.x - 20, enemy.y - 8, 'quantum', (tb + 1) * dropMult);
       this.spawnDrop(enemy.x, enemy.y - 12, 'plasma', tb * dropMult);
       this.spawnDrop(enemy.x + 20, enemy.y - 8, 'chrono', tb * dropMult);
@@ -1268,8 +1450,8 @@ export class OrbitalInvadersGame {
 
     if (enemy.type === 'aegis') {
       if (roll < 0.03) this.spawnDrop(enemy.x, enemy.y, 'quantum', qty);
-      else if (roll < 0.055) this.spawnDrop(enemy.x, enemy.y, 'alloy', qty * 2);
-      else if (roll < 0.14) this.spawnDrop(enemy.x, enemy.y, 'alloy', qty);
+      else if (roll < 0.11) this.spawnDrop(enemy.x, enemy.y, 'alloy', qty * 2);
+      else if (roll < 0.27) this.spawnDrop(enemy.x, enemy.y, 'alloy', qty);
       return;
     }
 
@@ -1307,8 +1489,8 @@ export class OrbitalInvadersGame {
       else if (roll < 0.132) this.spawnDrop(enemy.x, enemy.y, 'alloy', qty);
     } else if (enemy.type === 'striker') {
       if (roll < 0.02) this.spawnDrop(enemy.x, enemy.y, 'quantum', qty);
-      else if (roll < 0.045) this.spawnDrop(enemy.x, enemy.y, 'alloy', qty);
-    } else if (roll < 0.02) {
+      else if (roll < 0.085) this.spawnDrop(enemy.x, enemy.y, 'alloy', qty);
+    } else if (roll < 0.055) {
       this.spawnDrop(enemy.x, enemy.y, 'alloy', qty);
     }
   }
@@ -1457,11 +1639,12 @@ export class OrbitalInvadersGame {
     this.sound.playEmpPulse();
     this.addShake(4.5, 0.18);
 
+    const empTier = Math.max(1, getHighestOwnedTier(this.state.droneTiers));
     const empBulletDmg =
       getDroneInterceptDamage(
         this.state.upgrades.droneIntercept,
         this.state.totalDarkMatter,
-        1,
+        empTier,
         this.state.highestSectorCleared
       ) *
       st.bulletDmgMult *
@@ -1540,6 +1723,7 @@ export class OrbitalInvadersGame {
           life: 0.22,
           maxLife: 0.22
         });
+        this.moduleProcFlash = 0.36;
         this.sound.playTone(1040, 0.06, 'sawtooth', 0.038);
       }
       return;
@@ -1548,6 +1732,7 @@ export class OrbitalInvadersGame {
     if (eq === 'nova') {
       const st = getNovaStats(lv);
       if (Math.random() >= st.chance) return;
+      this.moduleProcFlash = 0.36;
       const rad = st.radius * this.getUnitScale();
       const novaDmg = baseBulletDmg * st.dmgMult;
       if (this.shockwaves.length >= 14) this.shockwaves.shift();
@@ -1984,11 +2169,11 @@ export class OrbitalInvadersGame {
       }
     }
 
-    // Sniper: start 1.15s high-tension telegraph lock before firing!
+    // Sniper: start 1.35s high-tension telegraph lock before firing!
     if (enemy.type === 'sniper') {
       const target = this.getAimTarget();
-      enemy.aimTimer = 1.15;
-      enemy.aimDuration = 1.15;
+      enemy.aimTimer = 1.35;
+      enemy.aimDuration = 1.35;
       enemy.aimTargetX = target.x;
       enemy.aimTargetY = target.y;
       this.sound.playSniperLock();
@@ -2014,8 +2199,8 @@ export class OrbitalInvadersGame {
       return;
     }
 
-    // Striker: Wave 3+ aggressive 2-round burst; Wave 2+ aimed shot
-    if (enemy.type === 'striker' && w >= 3 && Math.random() < 0.62) {
+    // Striker: Wave 4+ aggressive 2-round burst; Wave 2+ aimed shot
+    if (enemy.type === 'striker' && w >= 4 && Math.random() < 0.62) {
       enemy.burstRemaining = 2;
       enemy.burstCooldown = 0.01;
       enemy.burstKind = 'burst';
@@ -2101,8 +2286,8 @@ export class OrbitalInvadersGame {
       y: enemy.y + enemy.h * 0.46,
       vx: Math.cos(ang) * baseSpeed * 1.75,
       vy: Math.sin(ang) * baseSpeed * 1.75,
-      hp: normalHp * 2.1,
-      dmg: normalDmg * 2.8,
+      hp: normalHp * 1.45,
+      dmg: normalDmg * 2.2,
       color: '#f43f5e',
       r: 6.2 * Math.min(1.3, s),
       isBoss: false,
@@ -2502,10 +2687,19 @@ export class OrbitalInvadersGame {
       )
     );
     this.state.credits += gain;
+    const otherCloneAlive =
+      enemy.anomalyKind === 'clone' &&
+      this.enemies.some((e) => e !== enemy && e.anomalyKind === 'clone' && e.hp > 0);
+
     if (!enemy.isSplitChild) {
       this.state.codex.kills[enemy.type] = (this.state.codex.kills[enemy.type] ?? 0) + 1;
     }
-    this.maybeDropMaterials(enemy);
+    if (enemy.anomalyKind && !otherCloneAlive) {
+      this.state.codex.anomalies[enemy.anomalyKind] = (this.state.codex.anomalies[enemy.anomalyKind] ?? 0) + 1;
+    }
+    if (!otherCloneAlive) {
+      this.maybeDropMaterials(enemy);
+    }
 
     const particleCount =
       enemy.bossTier === 'grand' ? 70 : enemy.bossTier === 'mid' ? 50 : enemy.bossTier === 'mini' ? 36 : 14;
@@ -2558,18 +2752,30 @@ export class OrbitalInvadersGame {
         });
       }
     } else if (enemy.anomalyKind) {
-      this.addShake(9, 0.34);
-      this.spawnParticles(enemy.x, enemy.y, '#22d3ee', 24);
-      this.spawnParticles(enemy.x, enemy.y, '#e879f9', 24);
-      this.overclockTimer = Math.max(this.overclockTimer, 10);
-      this.sound.playOverclock();
-      this.pushFloatText({
-        x: enemy.x,
-        y: enemy.y - 26,
-        text: 'ANOMALY PURGED! (OC 10s)',
-        color: '#f0abfc',
-        life: 1.65
-      });
+      if (otherCloneAlive) {
+        this.addShake(5, 0.2);
+        this.spawnParticles(enemy.x, enemy.y, '#e879f9', 18);
+        this.pushFloatText({
+          x: enemy.x,
+          y: enemy.y - 24,
+          text: 'CLONE 1/2 撃破! 残り1体',
+          color: '#f0abfc',
+          life: 1.35
+        });
+      } else {
+        this.addShake(9, 0.34);
+        this.spawnParticles(enemy.x, enemy.y, '#22d3ee', 24);
+        this.spawnParticles(enemy.x, enemy.y, '#e879f9', 24);
+        this.overclockTimer = Math.max(this.overclockTimer, 10);
+        this.sound.playOverclock();
+        this.pushFloatText({
+          x: enemy.x,
+          y: enemy.y - 26,
+          text: 'ANOMALY PURGED! (OC 10s)',
+          color: '#f0abfc',
+          life: 1.65
+        });
+      }
     } else if (enemy.type === 'ufo') {
       this.addShake(6, 0.22);
       this.pushFloatText({
@@ -2643,13 +2849,14 @@ export class OrbitalInvadersGame {
     }
 
     // Regenerate outermost active defense layer
+    const tdm = this.state.totalDarkMatter;
     const frontIdx = this.getFrontActiveLayerIndex();
     if (frontIdx >= 0) {
       const frontLayer = this.layers[frontIdx];
       if (frontLayer.hp < frontLayer.maxHp) {
         frontLayer.hp = Math.min(
           frontLayer.maxHp,
-          frontLayer.hp + getShieldRegenPerSec(this.state.upgrades.shield, frontLayer.tier, cleared) * dt
+          frontLayer.hp + getShieldRegenPerSec(this.state.upgrades.shield, frontLayer.tier, cleared, tdm) * dt
         );
       }
     }
@@ -2659,6 +2866,15 @@ export class OrbitalInvadersGame {
     }
 
     const isBossActive = this.pendingBossWave !== null || this.enemies.some((e) => Boolean(e.bossTier));
+    const bgmMode =
+      this.overclockTimer > 0
+        ? 'overclock'
+        : isBossActive
+          ? 'boss'
+          : this.state.waveHold
+            ? 'chill'
+            : 'normal';
+    this.sound.setBgmState(bgmMode, getSectorFromWave(this.state.wave));
     let starSpeedMult = this.overclockTimer > 0 ? 9.5 : isBossActive ? 2.4 : 1;
     if (this.transitionKind === 'sectorWarp') {
       starSpeedMult = 18.0;
@@ -2706,7 +2922,9 @@ export class OrbitalInvadersGame {
 
     if (this.beamCooldown > 0) this.beamCooldown = Math.max(0, this.beamCooldown - dt);
     if (this.moduleCooldown > 0) this.moduleCooldown = Math.max(0, this.moduleCooldown - dt);
+    if (this.moduleProcFlash > 0) this.moduleProcFlash = Math.max(0, this.moduleProcFlash - dt);
     if (this.manualFireCooldown > 0) this.manualFireCooldown = Math.max(0, this.manualFireCooldown - dt);
+    if (this.snipeCooldown > 0) this.snipeCooldown = Math.max(0, this.snipeCooldown - dt);
     if (this.beamActive > 0) this.beamActive = Math.max(0, this.beamActive - dt);
     if (this.shakeTime > 0) {
       this.shakeTime = Math.max(0, this.shakeTime - dt);
@@ -2737,7 +2955,7 @@ export class OrbitalInvadersGame {
         const pos = this.getDronePosition(i, this.drones.length, nowSec);
         drone.x = pos.x;
         drone.y = pos.y;
-        drone.maxHp = getDroneMaxHp(this.state.upgrades.droneArmor, drone.tier, cleared);
+        drone.maxHp = getDroneMaxHp(this.state.upgrades.droneArmor, drone.tier, cleared, tdm);
         if (drone.hitFlash > 0) drone.hitFlash = Math.max(0, drone.hitFlash - dt);
       }
 
@@ -2998,7 +3216,7 @@ export class OrbitalInvadersGame {
       const pos = this.getDronePosition(i, this.drones.length, now);
       drone.x = pos.x;
       drone.y = pos.y;
-      drone.maxHp = getDroneMaxHp(this.state.upgrades.droneArmor, drone.tier, cleared);
+      drone.maxHp = getDroneMaxHp(this.state.upgrades.droneArmor, drone.tier, cleared, tdm);
 
       if (drone.hitFlash > 0) drone.hitFlash = Math.max(0, drone.hitFlash - dt);
 
@@ -3108,7 +3326,7 @@ export class OrbitalInvadersGame {
       if (enemy.type === 'interceptor') {
         enemy.interceptCooldown = Math.max(0, (enemy.interceptCooldown ?? 0.5) - dt);
         if (enemy.interceptCooldown <= 0 && this.bullets.length > 0) {
-          const ciwsRange = 105 * s;
+          const ciwsRange = 90 * s;
           let targetIdx = -1;
           let bestDist = ciwsRange;
           for (let bi = 0; bi < this.bullets.length; bi++) {
@@ -3145,7 +3363,7 @@ export class OrbitalInvadersGame {
               });
             }
             this.sound.playTone(980, 0.035, 'square', 0.025);
-            enemy.interceptCooldown = 0.85;
+            enemy.interceptCooldown = 1.0;
           }
         }
       }
@@ -4103,12 +4321,13 @@ export class OrbitalInvadersGame {
       ctx.fillRect(this.beamX - inner, 0, inner * 2, this.height - 36);
     }
 
-    // Drone point-defense intercept beams
+    // Drone point-defense & snipe beams
     for (const beam of this.interceptBeams) {
       const alpha = Math.max(0, beam.life / beam.maxLife);
       ctx.globalAlpha = alpha;
       ctx.strokeStyle = beam.color;
-      ctx.lineWidth = 2.4;
+      ctx.lineWidth = beam.width ?? 2.4;
+      ctx.lineCap = 'round';
       ctx.beginPath();
       ctx.moveTo(beam.x1, beam.y1);
       ctx.lineTo(beam.x2, beam.y2);
@@ -4116,15 +4335,41 @@ export class OrbitalInvadersGame {
     }
     ctx.globalAlpha = 1;
 
-    // Click aim rings
+    // Prominent click fire rings (double neon pulse + 4 radiating bursts)
     for (const ring of this.clickRings) {
       const t = 1 - ring.life / ring.maxLife;
-      const radius = 8 + t * 18;
-      ctx.strokeStyle = `rgba(250, 204, 21, ${(1 - t) * 0.85})`;
-      ctx.lineWidth = 2;
+      const alpha = Math.max(0, 1 - t);
+      const col = ring.color ?? '#facc15';
+      const outerR = (12 + t * 34) * Math.min(1.2, s);
+      const innerR = (6 + t * 20) * Math.min(1.2, s);
+      ctx.save();
+      ctx.globalAlpha = alpha * 0.92;
+      ctx.strokeStyle = col;
+      ctx.lineWidth = 3.2 * (1 - t * 0.5);
       ctx.beginPath();
-      ctx.arc(ring.x, ring.y, radius, 0, Math.PI * 2);
+      ctx.arc(ring.x, ring.y, outerR, 0, Math.PI * 2);
       ctx.stroke();
+
+      ctx.globalAlpha = alpha * 0.78;
+      ctx.strokeStyle = '#ffffff';
+      ctx.lineWidth = 1.6;
+      ctx.beginPath();
+      ctx.arc(ring.x, ring.y, innerR, 0, Math.PI * 2);
+      ctx.stroke();
+
+      // 4 crisp diagonal burst ticks
+      ctx.strokeStyle = col;
+      ctx.lineWidth = 2.2;
+      const tickStart = outerR + 2;
+      const tickEnd = outerR + 9 * (1 - t * 0.4);
+      for (let k = 0; k < 4; k++) {
+        const ang = Math.PI / 4 + (Math.PI / 2) * k;
+        ctx.beginPath();
+        ctx.moveTo(ring.x + Math.cos(ang) * tickStart, ring.y + Math.sin(ang) * tickStart);
+        ctx.lineTo(ring.x + Math.cos(ang) * tickEnd, ring.y + Math.sin(ang) * tickEnd);
+        ctx.stroke();
+      }
+      ctx.restore();
     }
 
     // Material drops
@@ -4231,6 +4476,16 @@ export class OrbitalInvadersGame {
         ctx.stroke();
         ctx.restore();
       } else if (enemy.type === 'interceptor') {
+        // Subtle dashed red CIWS point-defense zone ring (90 * s) so players immediately see its intercept radius
+        ctx.save();
+        ctx.setLineDash([4, 6]);
+        ctx.strokeStyle = 'rgba(244, 63, 94, 0.22)';
+        ctx.lineWidth = 1.2;
+        ctx.beginPath();
+        ctx.arc(enemy.x, enemy.y, 90 * s, 0, Math.PI * 2);
+        ctx.stroke();
+        ctx.restore();
+
         // Rotating CIWS point-defense radar ring
         ctx.save();
         ctx.translate(enemy.x, enemy.y);
@@ -4397,13 +4652,23 @@ export class OrbitalInvadersGame {
               ? 120
               : enemy.bossTier === 'mini'
                 ? 96
-                : enemy.type === 'ufo'
-                  ? 44
-                  : 32) * s;
-        const bh = (enemy.bossTier ? 5.5 : 3) * Math.min(1.25, s);
-        ctx.fillStyle = 'rgba(15,23,42,0.85)';
+                : enemy.anomalyKind === 'giant'
+                  ? 56
+                  : enemy.anomalyKind
+                    ? 44
+                    : enemy.type === 'ufo'
+                      ? 44
+                      : 32) * s;
+        const bh = (enemy.bossTier ? 5.5 : enemy.anomalyKind ? 4.2 : 3) * Math.min(1.25, s);
+        ctx.fillStyle = 'rgba(15,23,42,0.88)';
         ctx.fillRect(enemy.x - bw / 2, enemy.y - enemy.h / 2 - 10, bw, bh);
-        ctx.fillStyle = enemy.type === 'ufo' ? '#fde047' : enemy.bossTier ? '#fb7185' : '#38bdf8';
+        ctx.fillStyle = enemy.anomalyKind
+          ? '#e879f9'
+          : enemy.type === 'ufo'
+            ? '#fde047'
+            : enemy.bossTier
+              ? '#fb7185'
+              : '#38bdf8';
         ctx.fillRect(enemy.x - bw / 2, enemy.y - enemy.h / 2 - 10, bw * Math.max(0, enemy.hp / enemy.maxHp), bh);
       }
     }
@@ -4623,8 +4888,54 @@ export class OrbitalInvadersGame {
       }
     }
 
-    // Player / Drone bullets
+    // Player / Drone bullets (manual click shots rendered as bright golden plasma lances!)
     for (const b of this.bullets) {
+      if (b.antiAir) {
+        const ang = Math.atan2(b.vy, b.vx);
+        const len = Math.max(24, b.r * 5.8);
+        const w = Math.max(4.6, b.r * 1.15);
+        ctx.save();
+        ctx.translate(b.x, b.y);
+        ctx.rotate(ang);
+
+        // Luminous golden comet trail
+        const trailGrad = ctx.createLinearGradient(-len, 0, w, 0);
+        trailGrad.addColorStop(0, 'rgba(250, 204, 21, 0)');
+        trailGrad.addColorStop(0.55, 'rgba(251, 146, 60, 0.42)');
+        trailGrad.addColorStop(1, 'rgba(254, 240, 138, 0.92)');
+        ctx.fillStyle = trailGrad;
+        ctx.beginPath();
+        ctx.moveTo(w * 1.4, 0);
+        ctx.lineTo(-len, -w * 0.9);
+        ctx.lineTo(-len * 0.72, 0);
+        ctx.lineTo(-len, w * 0.9);
+        ctx.closePath();
+        ctx.fill();
+
+        // Outer halo ring at nose
+        ctx.fillStyle = 'rgba(250, 204, 21, 0.36)';
+        ctx.beginPath();
+        ctx.arc(0, 0, w * 1.65, 0, Math.PI * 2);
+        ctx.fill();
+
+        // Sharp golden diamond bolt + pure-white hot core
+        ctx.fillStyle = '#fde047';
+        ctx.beginPath();
+        ctx.moveTo(w * 2.1, 0);
+        ctx.lineTo(-w * 1.5, -w * 0.85);
+        ctx.lineTo(-w * 0.7, 0);
+        ctx.lineTo(-w * 1.5, w * 0.85);
+        ctx.closePath();
+        ctx.fill();
+
+        ctx.fillStyle = '#ffffff';
+        ctx.beginPath();
+        ctx.ellipse(w * 0.2, 0, w * 1.1, w * 0.38, 0, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.restore();
+        continue;
+      }
+
       ctx.fillStyle = b.color;
       ctx.beginPath();
       ctx.arc(b.x, b.y, b.r, 0, Math.PI * 2);
@@ -4716,6 +5027,130 @@ export class OrbitalInvadersGame {
 
     // End camera shake before drawing static HUD overlays (Boss HP Bar / Flash / Warning Banners)
     ctx.restore();
+
+    // Custom ORBITAL INVADERS SF Orbital Lock-On Reticle (replaces OS cursor on canvas)
+    if (this.pointerOnCanvas && this.transitionKind === null) {
+      const cx = this.pointerX;
+      const cy = this.pointerY;
+      const r = 21 * Math.min(1.25, s);
+      const innerR = r - 6;
+      const ready = this.manualFireCooldown <= 0;
+      const progress = ready ? 1 : Math.max(0, Math.min(1, 1 - this.manualFireCooldown / this.manualFireCooldownMax));
+      const snipeReady = this.snipeCooldown <= 0;
+      const snipeProgress = snipeReady ? 1 : Math.max(0, Math.min(1, 1 - this.snipeCooldown / this.snipeCooldownMax));
+
+      // Detect live target lock under reticle (enemy bullet or enemy ship)
+      const bulletLock = this.enemyBullets.some((eb) => Math.hypot(eb.x - cx, eb.y - cy) - eb.r < 28 * s);
+      const enemyLock =
+        !bulletLock &&
+        this.enemies.some(
+          (e) => Math.abs(cx - e.x) <= e.w * 0.55 + 14 * s && Math.abs(cy - e.y) <= e.h * 0.55 + 14 * s
+        );
+      const isLocked = bulletLock || enemyLock;
+
+      ctx.save();
+      // Rotating outer orbital lock-on brackets
+      const bracketR = r + (isLocked ? 4.5 : 8.5);
+      const bracketRot = isLocked ? this.bgTime * 2.8 : this.bgTime * 0.85;
+      ctx.save();
+      ctx.translate(cx, cy);
+      ctx.rotate(bracketRot);
+      ctx.strokeStyle = isLocked ? '#f43f5e' : snipeReady ? 'rgba(103, 232, 249, 0.72)' : 'rgba(148, 163, 184, 0.55)';
+      ctx.lineWidth = isLocked ? 2.4 : 1.7;
+      for (let k = 0; k < 4; k++) {
+        const a0 = (Math.PI / 2) * k - 0.28;
+        const a1 = (Math.PI / 2) * k + 0.28;
+        ctx.beginPath();
+        ctx.arc(0, 0, bracketR, a0, a1);
+        ctx.stroke();
+      }
+      ctx.restore();
+
+      // High-contrast dark backing halo so rings stay crystal clear over bright explosions
+      ctx.strokeStyle = 'rgba(4, 9, 22, 0.65)';
+      ctx.lineWidth = 6.5;
+      ctx.beginPath();
+      ctx.arc(cx, cy, r, 0, Math.PI * 2);
+      ctx.stroke();
+      ctx.lineWidth = 5.0;
+      ctx.beginPath();
+      ctx.arc(cx, cy, innerR, 0, Math.PI * 2);
+      ctx.stroke();
+
+      // Outer ring: Left-click golden lance charge (0.85s)
+      ctx.strokeStyle = ready ? 'rgba(250, 204, 21, 0.32)' : 'rgba(148, 163, 184, 0.28)';
+      ctx.lineWidth = 3.0;
+      ctx.beginPath();
+      ctx.arc(cx, cy, r, 0, Math.PI * 2);
+      ctx.stroke();
+
+      if (ready) {
+        ctx.shadowColor = 'rgba(250, 204, 21, 0.85)';
+        ctx.shadowBlur = 8;
+      }
+      ctx.strokeStyle = ready ? '#fde047' : '#f59e0b';
+      ctx.lineWidth = ready ? 3.2 : 3.4;
+      ctx.lineCap = 'round';
+      ctx.beginPath();
+      ctx.arc(cx, cy, r, -Math.PI / 2, -Math.PI / 2 + Math.PI * 2 * progress);
+      ctx.stroke();
+      ctx.shadowBlur = 0;
+
+      // Inner ring: Right-click instant railgun snipe charge (2.6s)
+      ctx.strokeStyle = snipeReady ? 'rgba(34, 211, 238, 0.32)' : 'rgba(148, 163, 184, 0.22)';
+      ctx.lineWidth = 2.4;
+      ctx.beginPath();
+      ctx.arc(cx, cy, innerR, 0, Math.PI * 2);
+      ctx.stroke();
+
+      if (snipeReady) {
+        ctx.shadowColor = 'rgba(34, 211, 238, 0.9)';
+        ctx.shadowBlur = 8;
+      }
+      ctx.strokeStyle = snipeReady ? '#67e8f9' : '#38bdf8';
+      ctx.lineWidth = snipeReady ? 2.6 : 2.8;
+      ctx.lineCap = 'round';
+      ctx.beginPath();
+      ctx.arc(cx, cy, innerR, -Math.PI / 2, -Math.PI / 2 + Math.PI * 2 * snipeProgress);
+      ctx.stroke();
+      ctx.shadowBlur = 0;
+
+      // Crisp 4-way precision crosshair ticks
+      ctx.strokeStyle = isLocked ? '#fda4af' : snipeReady ? '#67e8f9' : ready ? '#fde047' : 'rgba(203, 213, 225, 0.65)';
+      ctx.lineWidth = 1.8;
+      const tickIn = 5;
+      const tickOut = innerR - 2;
+      ctx.beginPath();
+      ctx.moveTo(cx - tickOut, cy);
+      ctx.lineTo(cx - tickIn, cy);
+      ctx.moveTo(cx + tickIn, cy);
+      ctx.lineTo(cx + tickOut, cy);
+      ctx.moveTo(cx, cy - tickOut);
+      ctx.lineTo(cx, cy - tickIn);
+      ctx.moveTo(cx, cy + tickIn);
+      ctx.lineTo(cx, cy + tickOut);
+      ctx.stroke();
+
+      // Precision SF diamond center sight
+      const d = isLocked ? 3.8 : 3.0;
+      ctx.fillStyle = isLocked ? '#fb7185' : '#ffffff';
+      ctx.beginPath();
+      ctx.moveTo(cx, cy - d);
+      ctx.lineTo(cx + d, cy);
+      ctx.lineTo(cx, cy + d);
+      ctx.lineTo(cx - d, cy);
+      ctx.closePath();
+      ctx.fill();
+
+      // Micro LOCK tag when aiming at a target
+      if (isLocked) {
+        ctx.font = 'bold 9px Consolas, monospace';
+        ctx.textAlign = 'center';
+        ctx.fillStyle = bulletLock ? '#fde047' : '#fda4af';
+        ctx.fillText(bulletLock ? 'AA LOCK' : 'LOCK', cx, cy + bracketR + 11);
+      }
+      ctx.restore();
+    }
 
     // Subtle in-canvas OVERCLOCK status badge (top-right, rainbow glow!)
     if (this.overclockTimer > 0) {
@@ -4897,6 +5332,12 @@ export class OrbitalInvadersGame {
         : eqMod === 'emp' && eqModLv > 0
           ? getEmpStats(eqModLv).cooldown
           : 0;
+    const modulePassiveChance =
+      eqMod === 'chain' && eqModLv > 0
+        ? getChainStats(eqModLv).chance
+        : eqMod === 'nova' && eqModLv > 0
+          ? getNovaStats(eqModLv).chance
+          : 0;
 
     this.onHudUpdate(
       {
@@ -4935,9 +5376,13 @@ export class OrbitalInvadersGame {
           return this.state.credits >= cr && hasEnoughMaterials(this.state.materials, mats);
         }),
         sfx: this.state.sfx,
+        bgm: this.state.bgm,
+        bgmVolume: this.state.bgmVolume,
         materials: { ...this.state.materials },
         shieldHp: frontLayer ? frontLayer.hp : 0,
-        shieldMaxHp: frontLayer ? frontLayer.maxHp : getShieldMaxHp(this.state.upgrades.shield, 1, cleared),
+        shieldMaxHp: frontLayer
+          ? frontLayer.maxHp
+          : getShieldMaxHp(this.state.upgrades.shield, 1, cleared, this.state.totalDarkMatter),
         frontLayerTier: frontLayer ? frontLayer.tier : 1,
         activeLayers,
         totalLayers: this.layers.length,
@@ -4947,6 +5392,8 @@ export class OrbitalInvadersGame {
         beamCooldownMax: getBeamCooldownSeconds(this.state.research),
         moduleCooldown: moduleCooldownMax > 0 ? Math.max(0, Math.min(moduleCooldownMax, this.moduleCooldown)) : 0,
         moduleCooldownMax,
+        modulePassiveChance,
+        moduleProcFlash: this.moduleProcFlash,
         pendingDarkMatter: getPendingDarkMatter(
           Math.max(this.state.wave, this.state.frontierWave),
           this.state.research
@@ -4986,13 +5433,14 @@ export class OrbitalInvadersGame {
               DRONE_ATTACK_DAMAGE_RATIO *
               oc
           ),
-          droneMaxHpT1: getDroneMaxHp(this.state.upgrades.droneArmor, 1, cleared),
+          droneMaxHpT1: getDroneMaxHp(this.state.upgrades.droneArmor, 1, cleared, this.state.totalDarkMatter),
           droneRespawnSec: getDroneRespawnSeconds(this.state.research),
           shieldTiers: [...this.state.shieldTiers],
           shieldRegenPerSec: getShieldRegenPerSec(
             this.state.upgrades.shield,
             frontLayer ? frontLayer.tier : 1,
-            cleared
+            cleared,
+            this.state.totalDarkMatter
           ),
           creditMultiplier: getCreditMultiplier(this.state.upgrades.creditAmp) * getSectorCreditMultiplier(cleared) * oc,
           sectorPowerMult: getSectorPowerMultiplier(cleared),

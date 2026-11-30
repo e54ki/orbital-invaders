@@ -93,6 +93,7 @@ const btnCloseDm = mustGetEl<HTMLButtonElement>('btn-close-dm');
 const btnModules = mustGetEl<HTMLButtonElement>('btn-modules');
 const btnCloseModules = mustGetEl<HTMLButtonElement>('btn-close-modules');
 const btnSfx = mustGetEl<HTMLButtonElement>('btn-sfx');
+const btnBgm = mustGetEl<HTMLButtonElement>('btn-bgm');
 const btnReset = mustGetEl<HTMLButtonElement>('btn-reset');
 const categoryTabsEl = mustGetEl<HTMLElement>('category-tabs');
 const buyModeGroupEl = mustGetEl<HTMLElement>('buy-mode-group');
@@ -311,6 +312,7 @@ function renderCodexModal(hud: HudSnapshot, state: GameState): void {
   const codex = state.codex;
   const sig = JSON.stringify({
     k: codex.kills,
+    a: codex.anomalies,
     m: codex.materialsFound,
     c: codex.maxCannonTier,
     d: codex.maxDroneTier,
@@ -438,6 +440,28 @@ function renderCodexModal(hud: HudSnapshot, state: GameState): void {
     `;
   }).join('');
 
+  const anomalyMeta = [
+    { kind: 'warp' as const, tag: '[WARP ERR]', name: 'ワープ異常体', desc: '瞬間移動＋3方向グリッチ弾 / CR×9＋OC 10s' },
+    { kind: 'giant' as const, tag: '[GIANT ERR]', name: '巨大暴走体', desc: '大型化＆5方向弾幕 / 全5種素材＋CR×10＋OC 10s' },
+    { kind: 'clone' as const, tag: '[CLONE ERR]', name: '分裂バグ体', desc: 'HP50%で分身複製 / 希少素材＋CR×8＋OC 10s' }
+  ];
+  const anomalyChips = anomalyMeta
+    .map((am) => {
+      const count = codex.anomalies?.[am.kind] ?? 0;
+      const unlocked = count > 0;
+      return `
+        <div class="codex-anomaly-chip ${unlocked ? '' : 'codex-locked'}">
+          <div class="codex-sector-head">
+            <span class="codex-anomaly-tag">${am.tag}</span>
+            <span class="codex-badge">${unlocked ? `討伐 ${formatNumber(count)}` : '未遭遇'}</span>
+          </div>
+          <div class="codex-sector-name">${unlocked ? am.name : 'UNKNOWN ANOMALY'}</div>
+          <div class="codex-sector-jp">${unlocked ? am.desc : 'W5以降の通常Waveで12%出現'}</div>
+        </div>
+      `;
+    })
+    .join('');
+
   codexModalBodyEl.innerHTML = `
     <div class="codex-summary">
       <span>最高到達: <strong>S${getSectorFromWave(hud.highestWave)} / W${hud.highestWave}</strong></span>
@@ -451,6 +475,11 @@ function renderCodexModal(hud: HudSnapshot, state: GameState): void {
     <div class="codex-section">
       <div class="codex-section-title">宙域セクター制覇記録（100W大ボス撃破で次セクター＆永続ボーナス）</div>
       <div class="codex-sector-grid">${sectorChips}</div>
+    </div>
+
+    <div class="codex-section">
+      <div class="codex-section-title">グリッチ異常個体（アノマリー）討伐記録（W5〜通常Waveで出現）</div>
+      <div class="codex-anomaly-grid">${anomalyChips}</div>
     </div>
 
     <div class="codex-section">
@@ -845,7 +874,16 @@ function renderHud(hud: HudSnapshot, state: GameState): void {
 
   uiCredits.textContent = formatNumber(hud.credits);
   uiDps.textContent = formatNumber(hud.dps);
-  btnSfx.textContent = hud.sfx ? '音: ON' : '音: OFF';
+  btnSfx.textContent = hud.sfx ? 'SE: ON' : 'SE: OFF';
+  btnSfx.classList.toggle('is-active', hud.sfx);
+  btnBgm.textContent = !hud.bgm
+    ? 'BGM: OFF'
+    : hud.bgmVolume < 0.5
+      ? 'BGM: 小'
+      : hud.bgmVolume < 0.85
+        ? 'BGM: 中'
+        : 'BGM: 大';
+  btnBgm.classList.toggle('is-active', hud.bgm);
 
   uiMatAlloy.textContent = formatNumber(hud.materials.alloy);
   uiMatQuantum.textContent = formatNumber(hud.materials.quantum);
@@ -905,17 +943,30 @@ function renderHud(hud: HudSnapshot, state: GameState): void {
   uiBeamRingWrap.classList.toggle('is-ready', hud.beamCooldown <= 0);
   uiBeamText.textContent = hud.beamCooldown > 0 ? `${hud.beamCooldown.toFixed(1)}s` : 'RDY';
 
-  const showModGauge = hud.moduleCooldownMax > 0;
+  const isCooldownMod = hud.moduleCooldownMax > 0;
+  const isPassiveMod = !isCooldownMod && hud.modulePassiveChance > 0;
+  const showModGauge = isCooldownMod || isPassiveMod;
   uiModGaugeWrap.classList.toggle('hidden', !showModGauge);
   if (showModGauge) {
-    const modRatio = Math.max(0, Math.min(1, 1 - hud.moduleCooldown / hud.moduleCooldownMax));
-    uiModLabel.textContent = hud.equippedModule === 'emp' ? 'EMPパルス' : 'ホーミング';
     uiModRing.style.strokeDasharray = `${RADIAL_CIRCUMFERENCE.toFixed(2)}`;
-    uiModRing.style.strokeDashoffset = `${(RADIAL_CIRCUMFERENCE * (1 - modRatio)).toFixed(2)}`;
     uiModGaugeWrap.classList.toggle('mod-emp', hud.equippedModule === 'emp');
     uiModGaugeWrap.classList.toggle('mod-homing', hud.equippedModule === 'homing');
-    uiModGaugeWrap.classList.toggle('is-ready', hud.moduleCooldown <= 0.15);
-    uiModText.textContent = hud.moduleCooldown > 0.05 ? `${hud.moduleCooldown.toFixed(1)}s` : 'RDY';
+    uiModGaugeWrap.classList.toggle('mod-chain', hud.equippedModule === 'chain');
+    uiModGaugeWrap.classList.toggle('mod-nova', hud.equippedModule === 'nova');
+    if (isCooldownMod) {
+      const modRatio = Math.max(0, Math.min(1, 1 - hud.moduleCooldown / hud.moduleCooldownMax));
+      uiModLabel.textContent = hud.equippedModule === 'emp' ? 'EMPパルス' : 'ホーミング';
+      uiModRing.style.strokeDashoffset = `${(RADIAL_CIRCUMFERENCE * (1 - modRatio)).toFixed(2)}`;
+      uiModGaugeWrap.classList.toggle('is-ready', hud.moduleCooldown <= 0.15);
+      uiModGaugeWrap.classList.remove('is-proc');
+      uiModText.textContent = hud.moduleCooldown > 0.05 ? `${hud.moduleCooldown.toFixed(1)}s` : 'RDY';
+    } else {
+      uiModLabel.textContent = hud.equippedModule === 'chain' ? '連鎖電撃' : '爆発プラズマ';
+      uiModRing.style.strokeDashoffset = '0';
+      uiModGaugeWrap.classList.remove('is-ready');
+      uiModGaugeWrap.classList.toggle('is-proc', hud.moduleProcFlash > 0);
+      uiModText.textContent = `${Math.round(hud.modulePassiveChance * 100)}%`;
+    }
   }
 
   const affordableByCat: Record<UpgradeCategory, boolean> = {
@@ -1063,13 +1114,28 @@ for (const def of MODULE_DEFS) {
 }
 
 canvas.addEventListener('pointermove', (e) => game.handleCanvasPointerMove(e.clientX, e.clientY));
-canvas.addEventListener('pointerdown', (e) => game.handleCanvasClick(e.clientX, e.clientY));
+canvas.addEventListener('pointerleave', () => game.handleCanvasPointerLeave());
+canvas.addEventListener('pointerdown', (e) => {
+  if (e.button === 0 || e.button === 2) {
+    game.handleCanvasClick(e.clientX, e.clientY, e.button);
+  }
+});
+window.addEventListener('contextmenu', (e) => e.preventDefault());
 btnBeam.addEventListener('click', () => game.triggerOrbitalBeam());
 btnFrontier.addEventListener('click', () => game.advanceToFrontier());
 uiHoldPill.addEventListener('click', () => game.toggleWaveHold());
 btnPrestige.addEventListener('click', () => game.prestige());
 btnSfx.addEventListener('click', () => game.toggleSfx());
+btnBgm.addEventListener('click', () => game.cycleBgm());
 btnReset.addEventListener('click', () => game.reset());
+
+const unlockOnce = (): void => {
+  game.unlockAudio();
+  window.removeEventListener('pointerdown', unlockOnce);
+  window.removeEventListener('keydown', unlockOnce);
+};
+window.addEventListener('pointerdown', unlockOnce, { passive: true });
+window.addEventListener('keydown', unlockOnce, { passive: true });
 
 applyCategoryFilter();
 game.start();
