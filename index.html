@@ -3,6 +3,7 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <link rel="icon" type="image/svg+xml" href="/favicon.svg" />
   <title>ORBITAL INVADERS — SF放置インベーダー</title>
 </head>
 <body>
@@ -13,12 +14,17 @@
         <span class="subtitle">IDLE DEFENSE COMMAND</span>
       </div>
       <div class="stats">
-        <span class="pill">WAVE <strong id="ui-wave">1</strong></span>
+        <span id="ui-sector-pill" class="pill pill-sector">S1: ORBITAL FRONTIER</span>
+        <span class="pill">WAVE <strong id="ui-wave">1</strong><small id="ui-total-wave" class="pill-sub">/100</small></span>
+        <button id="ui-hold-pill" class="pill pill-hold-btn" type="button" title="クリックで自動進撃 / 防衛周回を切替">進行: 自動</button>
+        <span id="ui-oc-wrap" class="pill pill-oc hidden">OVERCLOCK <strong id="ui-oc">30s</strong></span>
         <span class="stat-box"><strong id="ui-credits" class="stat-credits">0</strong> <small>CR</small></span>
         <span class="stat-box"><small>DPS</small> <strong id="ui-dps">0</strong></span>
         <span id="ui-dm-wrap" class="stat-box hidden"><small>DM</small> <strong id="ui-dm" class="stat-dm">0</strong> (<span id="ui-dm-mult">x1.0</span>)</span>
       </div>
       <div class="topbar-actions">
+        <button id="btn-modules" class="btn-ghost btn-mod-outline" type="button">兵装</button>
+        <button id="btn-dm-lab" class="btn-ghost btn-dm-outline" type="button">DM研究</button>
         <button id="btn-codex" class="btn-ghost btn-accent-outline" type="button">図鑑</button>
         <button id="btn-stats-modal" class="btn-ghost btn-accent-outline" type="button">戦況データ</button>
         <button id="btn-sfx" class="btn-ghost" type="button">音: OFF</button>
@@ -31,12 +37,12 @@
         <div id="canvas-wrap" class="canvas-wrap">
           <canvas id="game-canvas"></canvas>
           <div id="wave-banner" class="banner">WAVE 1</div>
-          <div class="canvas-hint">クリック砲撃 ／ カーソル通過で素材回収</div>
+          <div class="canvas-hint">クリック砲撃 ／ カーソル通過で素材回収 ／ [Space] 軌道レーザー</div>
         </div>
 
         <div class="status-strip" aria-label="戦況ステータス">
           <div class="status-item">
-            <span class="status-label">基地</span>
+            <span class="status-label">旗艦</span>
             <span id="st-base" class="status-val">威力 8 / 1.8発s</span>
           </div>
           <div class="status-item">
@@ -54,7 +60,32 @@
         </div>
 
         <div class="controls-row">
-          <button id="btn-beam" class="btn-primary" type="button">軌道レーザー発射</button>
+          <div class="control-buttons">
+            <button id="btn-beam" class="btn-primary" type="button">軌道レーザー発射</button>
+            <button id="btn-frontier" class="btn-frontier hidden" type="button">最前線へ再進撃</button>
+          </div>
+          <div class="radial-gauges" aria-label="チャージゲージ">
+            <div id="ui-beam-ring-wrap" class="radial-gauge" title="軌道レーザー充填状況">
+              <div class="radial-ring">
+                <svg viewBox="0 0 48 48" aria-hidden="true">
+                  <circle class="radial-track" cx="24" cy="24" r="19" />
+                  <circle id="ui-beam-ring" class="radial-progress beam-ring" cx="24" cy="24" r="19" />
+                </svg>
+                <span id="ui-beam-text" class="radial-val">RDY</span>
+              </div>
+              <span class="radial-label">軌道レーザー</span>
+            </div>
+            <div id="ui-mod-gauge-wrap" class="radial-gauge hidden" title="特殊兵装の発動タイミング">
+              <div class="radial-ring">
+                <svg viewBox="0 0 48 48" aria-hidden="true">
+                  <circle class="radial-track" cx="24" cy="24" r="19" />
+                  <circle id="ui-mod-ring" class="radial-progress mod-ring" cx="24" cy="24" r="19" />
+                </svg>
+                <span id="ui-mod-text" class="radial-val">0.0s</span>
+              </div>
+              <span id="ui-mod-label" class="radial-label">特殊兵装</span>
+            </div>
+          </div>
           <div class="bars-grid">
             <div class="progress-wrap">
               <div class="progress-head">
@@ -96,16 +127,26 @@
             <span class="mat-name">量子コア</span>
             <strong id="ui-mat-quantum">0</strong>
           </div>
-          <div class="mat-chip mat-plasma" title="指揮官・ボスからレアドロップ">
+          <div class="mat-chip mat-plasma" title="指揮官・スナイパー・UFO・ボスからドロップ">
             <span class="mat-dot"></span>
             <span class="mat-name">プラズマ</span>
             <strong id="ui-mat-plasma">0</strong>
+          </div>
+          <div class="mat-chip mat-chrono" title="スプリッター・スナイパー・UFO・ボスからドロップ">
+            <span class="mat-dot"></span>
+            <span class="mat-name">クロノ</span>
+            <strong id="ui-mat-chrono">0</strong>
+          </div>
+          <div class="mat-chip mat-starcore" title="UFO・ボス・上位敵（極稀）からドロップ">
+            <span class="mat-dot"></span>
+            <span class="mat-name">星核</span>
+            <strong id="ui-mat-starcore">0</strong>
           </div>
         </div>
 
         <div id="category-tabs" class="category-tabs" role="tablist">
           <button type="button" class="cat-tab is-active" data-cat="all">すべて</button>
-          <button type="button" class="cat-tab" data-cat="base">基地</button>
+          <button type="button" class="cat-tab" data-cat="base">旗艦</button>
           <button type="button" class="cat-tab" data-cat="drone">ドローン</button>
           <button type="button" class="cat-tab" data-cat="defense">防衛ライン</button>
           <button type="button" class="cat-tab" data-cat="other">その他</button>
@@ -116,12 +157,42 @@
         <div class="prestige">
           <div>
             <div class="prestige-title">ワープ転生（Prestige）</div>
-            <div id="ui-prestige-desc" class="prestige-desc">Wave 5 到達で解放</div>
+            <div id="ui-prestige-desc" class="prestige-desc">Wave 10（小ボス）到達で解放</div>
           </div>
           <button id="btn-prestige" class="btn-ghost btn-prestige" type="button" disabled>+0 DM</button>
         </div>
       </aside>
     </main>
+  </div>
+
+  <!-- Flagship Special Weapon Modules Modal -->
+  <div id="module-modal" class="modal-backdrop hidden" role="dialog" aria-modal="true" aria-label="旗艦特殊兵装">
+    <div class="modal-dialog">
+      <div class="modal-head">
+        <div>
+          <div class="modal-title">旗艦 特殊兵装モジュール</div>
+          <div class="modal-sub">1種を装備して自動発動（いつでも切替可能・解放＆強化は転生後も永続保持）</div>
+        </div>
+        <button id="btn-close-modules" class="btn-ghost" type="button">閉じる (Esc)</button>
+      </div>
+      <div id="module-modal-summary" class="codex-summary"></div>
+      <div id="module-grid" class="module-grid"></div>
+    </div>
+  </div>
+
+  <!-- Dark Matter Research Lab Modal -->
+  <div id="dm-modal" class="modal-backdrop hidden" role="dialog" aria-modal="true" aria-label="ダークマター研究ラボ">
+    <div class="modal-dialog">
+      <div class="modal-head">
+        <div>
+          <div class="modal-title">ダークマター研究ラボ</div>
+          <div id="dm-modal-sub" class="modal-sub">所持DMを投資して永続スキルを解放（基本DM火力倍率は累計DMで維持されます）</div>
+        </div>
+        <button id="btn-close-dm" class="btn-ghost" type="button">閉じる (Esc)</button>
+      </div>
+      <div id="dm-modal-summary" class="codex-summary"></div>
+      <div id="dm-research-grid" class="dm-research-grid"></div>
+    </div>
   </div>
 
   <!-- Combat Data Overlay Modal -->
@@ -130,7 +201,7 @@
       <div class="modal-head">
         <div>
           <div class="modal-title">戦況データ一覧</div>
-          <div class="modal-sub">基地・迎撃ドローン・防衛ライン・敵艦隊の現在数値</div>
+          <div class="modal-sub">旗艦・迎撃ドローン・防衛ライン・敵艦隊の現在数値</div>
         </div>
         <button id="btn-close-stats" class="btn-ghost" type="button">閉じる (Esc)</button>
       </div>

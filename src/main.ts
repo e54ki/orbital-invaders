@@ -1,32 +1,59 @@
 import './style.css';
 import {
+  ENEMY_META,
+  ENEMY_TYPES,
   MATERIAL_IDS,
   MATERIAL_META,
+  MODULE_DEFS,
+  PRESTIGE_UNLOCK_WAVE,
+  RESEARCH_DEFS,
   UPGRADE_CATEGORIES,
   UPGRADE_DEFS,
   calculateBulkUpgrade,
   formatNumber,
   formatTierSummary,
+  getCannonTierMultiplier,
   getDroneTierMultiplier,
+  getModuleCreditCost,
+  getModuleMaterialCost,
+  getResearchCost,
+  getSectorFromWave,
+  getSectorTheme,
   getShieldTierMultiplier,
   getTierStyle
 } from './config';
 import { OrbitalInvadersGame } from './game';
-import { DRONE_BIT_SPRITE, ENEMY_SPRITES, type SpriteGrid } from './sprites';
-import type { BuyMode, EnemyType, GameState, HudSnapshot, MaterialId, MergeOption, OfflineRewardReport, UpgradeCategory, UpgradeId } from './types';
+import { DRONE_BIT_SPRITE, ENEMY_SPRITES, TURRET_SPRITE, type SpriteGrid } from './sprites';
+import type {
+  BuyMode,
+  GameState,
+  HudSnapshot,
+  MaterialId,
+  MergeOption,
+  ModuleId,
+  OfflineRewardReport,
+  ResearchId,
+  UpgradeCategory,
+  UpgradeId
+} from './types';
 
 type CategoryFilter = UpgradeCategory | 'all';
 
-function mustGetEl<T extends HTMLElement>(id: string): T {
+function mustGetEl<T extends Element>(id: string): T {
   const el = document.getElementById(id);
   if (!el) throw new Error(`Missing element #${id}`);
-  return el as T;
+  return el as unknown as T;
 }
 
 const canvas = mustGetEl<HTMLCanvasElement>('game-canvas');
 const canvasWrap = mustGetEl<HTMLElement>('canvas-wrap');
 const waveBannerEl = mustGetEl<HTMLElement>('wave-banner');
+const uiSectorPill = mustGetEl<HTMLElement>('ui-sector-pill');
 const uiWave = mustGetEl<HTMLElement>('ui-wave');
+const uiTotalWave = mustGetEl<HTMLElement>('ui-total-wave');
+const uiHoldPill = mustGetEl<HTMLButtonElement>('ui-hold-pill');
+const uiOcWrap = mustGetEl<HTMLElement>('ui-oc-wrap');
+const uiOc = mustGetEl<HTMLElement>('ui-oc');
 const uiCredits = mustGetEl<HTMLElement>('ui-credits');
 const uiDps = mustGetEl<HTMLElement>('ui-dps');
 const uiDmWrap = mustGetEl<HTMLElement>('ui-dm-wrap');
@@ -35,6 +62,8 @@ const uiDmMult = mustGetEl<HTMLElement>('ui-dm-mult');
 const uiMatAlloy = mustGetEl<HTMLElement>('ui-mat-alloy');
 const uiMatQuantum = mustGetEl<HTMLElement>('ui-mat-quantum');
 const uiMatPlasma = mustGetEl<HTMLElement>('ui-mat-plasma');
+const uiMatChrono = mustGetEl<HTMLElement>('ui-mat-chrono');
+const uiMatStarcore = mustGetEl<HTMLElement>('ui-mat-starcore');
 const stBase = mustGetEl<HTMLElement>('st-base');
 const stDrone = mustGetEl<HTMLElement>('st-drone');
 const stEnemy = mustGetEl<HTMLElement>('st-enemy');
@@ -43,18 +72,37 @@ const uiShieldText = mustGetEl<HTMLElement>('ui-shield-text');
 const uiShieldBar = mustGetEl<HTMLElement>('ui-shield-bar');
 const uiWaveCount = mustGetEl<HTMLElement>('ui-wave-count');
 const uiWaveBar = mustGetEl<HTMLElement>('ui-wave-bar');
+const uiBeamText = mustGetEl<HTMLElement>('ui-beam-text');
+const uiBeamRingWrap = mustGetEl<HTMLElement>('ui-beam-ring-wrap');
+const uiBeamRing = mustGetEl<SVGCircleElement>('ui-beam-ring');
+const uiModGaugeWrap = mustGetEl<HTMLElement>('ui-mod-gauge-wrap');
+const uiModLabel = mustGetEl<HTMLElement>('ui-mod-label');
+const uiModText = mustGetEl<HTMLElement>('ui-mod-text');
+const uiModRing = mustGetEl<SVGCircleElement>('ui-mod-ring');
+const RADIAL_CIRCUMFERENCE = 2 * Math.PI * 19;
 const uiPrestigeDesc = mustGetEl<HTMLElement>('ui-prestige-desc');
 const btnBeam = mustGetEl<HTMLButtonElement>('btn-beam');
+const btnFrontier = mustGetEl<HTMLButtonElement>('btn-frontier');
 const btnPrestige = mustGetEl<HTMLButtonElement>('btn-prestige');
 const btnStatsModal = mustGetEl<HTMLButtonElement>('btn-stats-modal');
 const btnCloseStats = mustGetEl<HTMLButtonElement>('btn-close-stats');
 const btnCodex = mustGetEl<HTMLButtonElement>('btn-codex');
 const btnCloseCodex = mustGetEl<HTMLButtonElement>('btn-close-codex');
+const btnDmLab = mustGetEl<HTMLButtonElement>('btn-dm-lab');
+const btnCloseDm = mustGetEl<HTMLButtonElement>('btn-close-dm');
+const btnModules = mustGetEl<HTMLButtonElement>('btn-modules');
+const btnCloseModules = mustGetEl<HTMLButtonElement>('btn-close-modules');
 const btnSfx = mustGetEl<HTMLButtonElement>('btn-sfx');
 const btnReset = mustGetEl<HTMLButtonElement>('btn-reset');
 const categoryTabsEl = mustGetEl<HTMLElement>('category-tabs');
 const buyModeGroupEl = mustGetEl<HTMLElement>('buy-mode-group');
 const upgradeListEl = mustGetEl<HTMLElement>('upgrade-list');
+const moduleModalEl = mustGetEl<HTMLElement>('module-modal');
+const moduleModalSummaryEl = mustGetEl<HTMLElement>('module-modal-summary');
+const moduleGridEl = mustGetEl<HTMLElement>('module-grid');
+const dmModalEl = mustGetEl<HTMLElement>('dm-modal');
+const dmModalSummaryEl = mustGetEl<HTMLElement>('dm-modal-summary');
+const dmResearchGridEl = mustGetEl<HTMLElement>('dm-research-grid');
 const statsModalEl = mustGetEl<HTMLElement>('stats-modal');
 const statsModalBodyEl = mustGetEl<HTMLElement>('stats-modal-body');
 const codexModalEl = mustGetEl<HTMLElement>('codex-modal');
@@ -68,9 +116,23 @@ let activeCategory: CategoryFilter = 'all';
 let buyMode: BuyMode = 1;
 let isStatsOpen = false;
 let isCodexOpen = false;
+let isDmOpen = false;
+let isModulesOpen = false;
 let latestHud: HudSnapshot | null = null;
 let latestState: GameState | null = null;
 let lastCodexSignature = '';
+const researchButtons = {} as Record<ResearchId, HTMLButtonElement>;
+const moduleUi = {} as Record<
+  ModuleId,
+  {
+    card: HTMLElement;
+    lvEl: HTMLElement;
+    descEl: HTMLElement;
+    matsEl: HTMLElement;
+    equipBtn: HTMLButtonElement;
+    upgBtn: HTMLButtonElement;
+  }
+>;
 
 const categorySections = {} as Record<UpgradeCategory, HTMLElement>;
 const mergeContainers = {} as Partial<Record<UpgradeCategory, HTMLElement>>;
@@ -109,7 +171,7 @@ for (const cat of UPGRADE_CATEGORIES) {
     upgradeButtons[def.id] = btn;
   }
 
-  if (cat.id === 'drone' || cat.id === 'defense') {
+  if (cat.id === 'base' || cat.id === 'drone' || cat.id === 'defense') {
     const mergeWrap = document.createElement('div');
     mergeWrap.className = 'merge-wrap';
     itemsWrap.appendChild(mergeWrap);
@@ -168,44 +230,55 @@ function renderStatsModal(hud: HudSnapshot): void {
   const st = hud.status;
   const hitsNormal = Math.max(1, Math.ceil(st.enemyBulletHpNormal / Math.max(1, st.droneInterceptDmgT1)));
   const hitsBoss = Math.max(1, Math.ceil(st.enemyBulletHpBoss / Math.max(1, st.droneInterceptDmgT1)));
+  const modDef = hud.equippedModule ? MODULE_DEFS.find((m) => m.id === hud.equippedModule) : undefined;
+  const modLv = hud.equippedModule ? (latestState?.modules[hud.equippedModule] ?? 0) : 0;
+  const modSummary =
+    modDef && modLv > 0 ? `${modDef.name} Lv.${modLv}（${modDef.describe(modLv)}）` : '未装備（兵装メニューから解放）';
 
   statsModalBodyEl.innerHTML = `
     <div class="data-card">
-      <div class="data-card-title">基地</div>
-      <div class="data-row"><span>1発威力</span><strong>${formatNumber(st.baseDamage)}</strong></div>
-      <div class="data-row"><span>連射速度 / 同時発射</span><strong>${st.baseFireRate.toFixed(1)} 発/秒 × ${st.baseShots} 連射</strong></div>
+      <div class="data-card-title">旗艦 & セクター永続ボーナス</div>
+      <div class="data-row"><span>現在宙域 / 陣形</span><strong>S${hud.sector}: ${hud.sectorName} (${hud.formationName})</strong></div>
+      <div class="data-row"><span>進行状態 / 今周回最前線</span><strong>${hud.waveHold ? '防衛周回中' : '自動進撃中'} / 最前線 W${hud.frontierWave}</strong></div>
+      <div class="data-row"><span>旗艦プラズマ砲 Tier</span><strong>T${st.cannonTier}（威力 ×${formatNumber(getCannonTierMultiplier(st.cannonTier))} / 7連射統合で×5.2倍）</strong></div>
+      <div class="data-row"><span>装備中の特殊兵装</span><strong>${modSummary}</strong></div>
+      <div class="data-row"><span>1発威力 / 連射</span><strong>${formatNumber(st.baseDamage)} / ${st.baseFireRate.toFixed(1)}発s × ${st.baseShots}</strong></div>
+      <div class="data-row"><span>クリティカル率</span><strong>${Math.round(st.critChance * 100)}%（発生時 2.5倍）</strong></div>
       <div class="data-row"><span>推定 DPS</span><strong>${formatNumber(hud.dps)}</strong></div>
-      <div class="data-row"><span>獲得CR倍率 / DM倍率</span><strong>x${st.creditMultiplier.toFixed(2)} / x${hud.dmMultiplier.toFixed(2)}</strong></div>
+      <div class="data-row"><span>獲得CR倍率 / DM倍率</span><strong>x${st.creditMultiplier.toFixed(2)} / x${hud.dmMultiplier.toFixed(2)}（累計 ${formatNumber(hud.totalDarkMatter)} DM）</strong></div>
+      <div class="data-row"><span>セクター制覇 (${hud.highestSectorCleared}済)</span><strong>火力×${formatNumber(st.sectorPowerMult)} / 防衛×${formatNumber(st.sectorDefenseMult)} / 素材×${st.sectorDropMult.toFixed(1)}</strong></div>
     </div>
 
     <div class="data-card">
       <div class="data-card-title">迎撃ドローン（浮遊ビット型・基本迎撃）</div>
       <div class="data-row"><span>稼働機数 / Tier構成</span><strong>${st.dronesAlive}/${st.dronesTotal}機 (${formatTierSummary(st.droneTiers, '機')})</strong></div>
-      <div class="data-row"><span>T1対弾防空出力 / 連射</span><strong>${formatNumber(st.droneInterceptDmgT1)} / 0.36秒間隔</strong></div>
+      <div class="data-row"><span>T1対弾防空出力 / 連射</span><strong>${formatNumber(st.droneInterceptDmgT1)} / ${st.droneInterceptCooldown.toFixed(3)}秒間隔</strong></div>
       <div class="data-row"><span>T1耐久HP / 復帰時間</span><strong>HP ${formatNumber(st.droneMaxHpT1)} / ${st.droneRespawnSec}秒</strong></div>
-      <div class="data-row"><span>上位統合ボーナス</span><strong>6機統合で 性能・HP ×7.2倍</strong></div>
+      <div class="data-row"><span>上位統合ボーナス</span><strong>6機統合で 性能・HP ×5.2倍</strong></div>
     </div>
 
     <div class="data-card">
       <div class="data-card-title">防衛ライン</div>
       <div class="data-row"><span>残存枚数 / Tier構成</span><strong>${hud.activeLayers}/${hud.totalLayers}枚 (${formatTierSummary(st.shieldTiers, '枚')})</strong></div>
       <div class="data-row"><span>最前線層 (T${hud.frontLayerTier}) HP</span><strong>${formatNumber(Math.ceil(hud.shieldHp))} / ${formatNumber(hud.shieldMaxHp)}</strong></div>
-      <div class="data-row"><span>最前線 自動回復速度</span><strong>+${st.shieldRegenPerSec.toFixed(1)} HP/秒</strong></div>
-      <div class="data-row"><span>上位統合ボーナス</span><strong>5枚統合で 耐久・回復 ×6.2倍</strong></div>
+      <div class="data-row"><span>最前線 自動回復速度</span><strong>+${formatNumber(st.shieldRegenPerSec)} HP/秒</strong></div>
+      <div class="data-row"><span>上位統合ボーナス</span><strong>5枚統合で 耐久・回復 ×4.8倍</strong></div>
     </div>
 
     <div class="data-card">
-      <div class="data-card-title">敵艦隊（Wave ${hud.wave}）</div>
-      <div class="data-row"><span>スカウト（前衛）</span><strong>HP ${formatNumber(st.enemyHp.scout)} / +${formatNumber(st.enemyReward.scout)} CR</strong></div>
-      <div class="data-row"><span>ストライカー（中衛）</span><strong>HP ${formatNumber(st.enemyHp.striker)} / +${formatNumber(st.enemyReward.striker)} CR</strong></div>
-      <div class="data-row"><span>コマンダー（後衛）</span><strong>HP ${formatNumber(st.enemyHp.commander)} / +${formatNumber(st.enemyReward.commander)} CR</strong></div>
-      <div class="data-row"><span>ボス（5Wave毎・3種確定）</span><strong>HP ${formatNumber(st.enemyHp.boss)} / +${formatNumber(st.enemyReward.boss)} CR</strong></div>
+      <div class="data-card-title">敵艦隊（S${hud.sector}-W${hud.localWave} / 通算W${hud.wave}）</div>
+      <div class="data-row"><span>スカウト / ストライカー / コマンダー</span><strong>${formatNumber(st.enemyHp.scout)} / ${formatNumber(st.enemyHp.striker)} / ${formatNumber(st.enemyHp.commander)}</strong></div>
+      <div class="data-row"><span>イージス / スプリッター / スナイパー / CIWS迎撃</span><strong>${formatNumber(st.enemyHp.aegis)} / ${formatNumber(st.enemyHp.splitter)} / ${formatNumber(st.enemyHp.sniper)} / ${formatNumber(st.enemyHp.interceptor)}</strong></div>
+      <div class="data-row"><span>輸送UFO（レアボーナス）</span><strong>HP ${formatNumber(st.enemyHp.ufo)} / +${formatNumber(st.enemyReward.ufo)} CR</strong></div>
+      <div class="data-row"><span>小ボス(10W) / 中ボス(50W) / 大ボス(100W)</span><strong>${formatNumber(st.enemyHp.miniBossBuster)} / ${formatNumber(st.enemyHp.midBoss)} / ${formatNumber(st.enemyHp.grandBoss)}</strong></div>
     </div>
 
     <div class="data-card data-card-wide">
       <div class="data-card-title">敵弾（Wave ${hud.wave}）</div>
       <div class="data-row"><span>通常弾（耐久 / 威力 / T1撃墜目安）</span><strong>HP ${formatNumber(st.enemyBulletHpNormal)} / 威力 ${formatNumber(st.enemyBulletDmgNormal)} / T1約 ${hitsNormal} 発</strong></div>
       <div class="data-row"><span>ボス弾（耐久 / 威力 / T1撃墜目安）</span><strong>HP ${formatNumber(st.enemyBulletHpBoss)} / 威力 ${formatNumber(st.enemyBulletDmgBoss)} / T1約 ${hitsBoss} 発</strong></div>
+      <div class="data-row"><span>特殊弾ギミック</span><strong>狙い撃ち・2連バースト・分裂クラスター・超高威力レールガン・重ミサイル（ドローン優先迎撃）</strong></div>
+      <div class="data-row"><span>敵・ボス固有特性</span><strong>イージス20%軽減 / コマンダー射撃+18%加速 / ボス多弾ヒット減衰・固有障壁＆重力波</strong></div>
     </div>
   `;
 }
@@ -226,52 +299,12 @@ function renderSpriteSvg(grid: SpriteGrid, primaryColor: string, secondaryColor?
   return `<svg class="codex-svg" viewBox="0 0 ${cols} ${rows}" shape-rendering="crispEdges" aria-hidden="true">${rects.join('')}</svg>`;
 }
 
-const CODEX_ENEMIES: readonly {
-  type: EnemyType;
-  name: string;
-  role: string;
-  color: string;
-  drops: string;
-  note: string;
-}[] = [
-  {
-    type: 'scout',
-    name: 'スカウト',
-    role: '前衛・偵察機',
-    color: '#34d399',
-    drops: '装甲片',
-    note: '編隊の最前列に展開する軽量機。数は多いが撃破しやすい。'
-  },
-  {
-    type: 'striker',
-    name: 'ストライカー',
-    role: '中衛・攻撃機',
-    color: '#fbbf24',
-    drops: '装甲片 / 量子コア',
-    note: '中列から安定した火力を投射する主力アタッカー。'
-  },
-  {
-    type: 'commander',
-    name: 'コマンダー',
-    role: '後衛・指揮官機',
-    color: '#f472b6',
-    drops: '装甲片 / 量子コア / プラズマ',
-    note: '高耐久の上位機。プラズマ結晶を稀にドロップする。'
-  },
-  {
-    type: 'boss',
-    name: 'ドレッドノート',
-    role: '5Wave毎・大型ボス',
-    color: '#fb7185',
-    drops: '全3種素材（確定ドロップ）',
-    note: '高耐久かつ強力なボス弾を放つ指揮母艦。撃破で希少素材を大量獲得。'
-  }
-];
-
 const CODEX_MATERIAL_NOTES: Record<MaterialId, { source: string; usage: string }> = {
-  alloy: { source: 'すべての敵機・ボス', usage: '防衛ライン増設・各上位統合' },
-  quantum: { source: 'ストライカー・コマンダー・ボス', usage: '防衛ライン増設・各上位統合' },
-  plasma: { source: 'コマンダー（レア）・ボス（確定）', usage: '防衛ライン増設・高Tier統合' }
+  alloy: { source: 'すべての敵機・イージス艦（高率）・ボス', usage: 'ドローン・防衛ライン増設・兵装強化・各上位統合' },
+  quantum: { source: 'ストライカー・スプリッター・スナイパー・UFO・ボス', usage: 'ドローン・防衛ライン増設・兵装強化・各上位統合' },
+  plasma: { source: 'コマンダー・スナイパー・UFO（確定）・ボス（確定）', usage: '上位増設・兵装強化・高Tier統合' },
+  chrono: { source: 'スプリッター・スナイパー・コマンダー・UFO（確定）・ボス（確定）', usage: '特殊兵装の中〜高Lv強化・T3以上の上位統合・終盤増設' },
+  starcore: { source: '輸送UFO・小/中/大ボス（確定）・スナイパー/高Waveコマンダー（極稀）', usage: '特殊兵装の終盤強化（Lv.5〜10）・T4以上の上位統合' }
 };
 
 function renderCodexModal(hud: HudSnapshot, state: GameState): void {
@@ -279,35 +312,61 @@ function renderCodexModal(hud: HudSnapshot, state: GameState): void {
   const sig = JSON.stringify({
     k: codex.kills,
     m: codex.materialsFound,
+    c: codex.maxCannonTier,
     d: codex.maxDroneTier,
     s: codex.maxShieldTier,
+    sc: state.highestSectorCleared,
     w: hud.wave,
     hw: hud.highestWave
   });
   if (sig === lastCodexSignature) return;
   lastCodexSignature = sig;
 
-  const totalKills = CODEX_ENEMIES.reduce((sum, e) => sum + (codex.kills[e.type] ?? 0), 0);
+  const totalKills = ENEMY_TYPES.reduce((sum, type) => sum + (codex.kills[type] ?? 0), 0);
+  const normalEnemies = ENEMY_TYPES.filter((t) => !ENEMY_META[t].isBoss);
+  const bossEnemies = ENEMY_TYPES.filter((t) => Boolean(ENEMY_META[t].isBoss));
 
-  const enemyCards = CODEX_ENEMIES.map((e) => {
-    const kills = codex.kills[e.type] ?? 0;
-    const unlocked = kills > 0;
-    const svg = renderSpriteSvg(ENEMY_SPRITES[e.type][0], e.color, undefined, !unlocked);
+  const buildEnemyCards = (list: typeof ENEMY_TYPES) =>
+    list
+      .map((type) => {
+        const meta = ENEMY_META[type];
+        const kills = codex.kills[type] ?? 0;
+        const unlocked = kills > 0;
+        const svg = renderSpriteSvg(ENEMY_SPRITES[type][0], meta.color, meta.coreColor, !unlocked);
+        return `
+          <div class="codex-card ${unlocked ? '' : 'codex-locked'}">
+            <div class="codex-icon">${svg}</div>
+            <div class="codex-info">
+              <div class="codex-head-row">
+                <strong>${unlocked ? meta.name : '???'}</strong>
+                <span class="codex-badge">${unlocked ? `撃破 ${formatNumber(kills)}` : '未遭遇'}</span>
+              </div>
+              <div class="codex-role">${unlocked ? meta.role : '撃破でデータ解放'}</div>
+              <div class="codex-note">${unlocked ? meta.note : 'この敵機を1体撃破すると詳細が記録されます。'}</div>
+              <div class="codex-meta">
+                <span>現Wave HP: ${formatNumber(hud.status.enemyHp[type])}</span>
+                <span>ドロップ: ${unlocked ? meta.drops : '???'}</span>
+              </div>
+            </div>
+          </div>
+        `;
+      })
+      .join('');
+
+  const sectorCount = Math.max(5, Math.max(hud.sector, state.highestSectorCleared + 1));
+  const sectorChips = Array.from({ length: sectorCount }, (_, idx) => {
+    const sec = idx + 1;
+    const theme = getSectorTheme(sec);
+    const cleared = state.highestSectorCleared >= sec;
+    const reached = getSectorFromWave(hud.highestWave) >= sec;
     return `
-      <div class="codex-card ${unlocked ? '' : 'codex-locked'}">
-        <div class="codex-icon">${svg}</div>
-        <div class="codex-info">
-          <div class="codex-head-row">
-            <strong>${unlocked ? e.name : '???'}</strong>
-            <span class="codex-badge">${unlocked ? `撃破 ${formatNumber(kills)}` : '未遭遇'}</span>
-          </div>
-          <div class="codex-role">${unlocked ? e.role : '撃破でデータ解放'}</div>
-          <div class="codex-note">${unlocked ? e.note : 'この敵機を1体撃破すると詳細が記録されます。'}</div>
-          <div class="codex-meta">
-            <span>現Wave HP: ${formatNumber(hud.status.enemyHp[e.type])}</span>
-            <span>ドロップ: ${unlocked ? e.drops : '???'}</span>
-          </div>
+      <div class="codex-sector-chip ${reached ? '' : 'codex-locked'}" style="--sec-color:${reached ? theme.accent : '#334155'}">
+        <div class="codex-sector-head">
+          <span>SECTOR ${sec}</span>
+          <span class="codex-badge">${cleared ? '制覇済' : reached ? '到達' : '未到達'}</span>
         </div>
+        <div class="codex-sector-name">${reached ? theme.name : 'UNKNOWN SECTOR'}</div>
+        <div class="codex-sector-jp">${reached ? theme.jpName : '大ボス撃破で解放'}</div>
       </div>
     `;
   }).join('');
@@ -328,6 +387,22 @@ function renderCodexModal(hud: HudSnapshot, state: GameState): void {
           <div class="codex-note">入手元: ${unlocked ? info.source : '???'}</div>
           <div class="codex-note">用途: ${info.usage}</div>
         </div>
+      </div>
+    `;
+  }).join('');
+
+  const cannonTiersMax = Math.max(5, codex.maxCannonTier);
+  const cannonTierCards = Array.from({ length: cannonTiersMax }, (_, idx) => {
+    const tier = idx + 1;
+    const unlocked = codex.maxCannonTier >= tier;
+    const style = getTierStyle(tier);
+    const mult = getCannonTierMultiplier(tier);
+    const svg = renderSpriteSvg(TURRET_SPRITE, style.frame, style.core, !unlocked);
+    return `
+      <div class="codex-tier-chip ${unlocked ? '' : 'codex-locked'}" style="--tier-color:${unlocked ? style.frame : '#334155'}">
+        <div class="codex-tier-icon">${svg}</div>
+        <div class="codex-tier-label">T${tier}</div>
+        <div class="codex-tier-mult">${unlocked ? `×${formatNumber(mult)}` : '未解放'}</div>
       </div>
     `;
   }).join('');
@@ -365,15 +440,27 @@ function renderCodexModal(hud: HudSnapshot, state: GameState): void {
 
   codexModalBodyEl.innerHTML = `
     <div class="codex-summary">
-      <span>最高到達: <strong>Wave ${hud.highestWave}</strong></span>
+      <span>最高到達: <strong>S${getSectorFromWave(hud.highestWave)} / W${hud.highestWave}</strong></span>
+      <span>セクター制覇: <strong>${state.highestSectorCleared}</strong></span>
       <span>累計撃破: <strong>${formatNumber(totalKills)} 機</strong></span>
+      <span>旗艦最高Tier: <strong>T${codex.maxCannonTier}</strong></span>
       <span>ドローン最高Tier: <strong>${codex.maxDroneTier > 0 ? `T${codex.maxDroneTier}` : '未配備'}</strong></span>
       <span>防衛ライン最高Tier: <strong>T${codex.maxShieldTier}</strong></span>
     </div>
 
     <div class="codex-section">
-      <div class="codex-section-title">敵艦隊データ</div>
-      <div class="codex-grid">${enemyCards}</div>
+      <div class="codex-section-title">宙域セクター制覇記録（100W大ボス撃破で次セクター＆永続ボーナス）</div>
+      <div class="codex-sector-grid">${sectorChips}</div>
+    </div>
+
+    <div class="codex-section">
+      <div class="codex-section-title">通常敵＆レア艦隊データ</div>
+      <div class="codex-grid">${buildEnemyCards(normalEnemies)}</div>
+    </div>
+
+    <div class="codex-section">
+      <div class="codex-section-title">ボス艦隊データ（小ボス10W / 中ボス50W / 大ボス100W）</div>
+      <div class="codex-grid">${buildEnemyCards(bossEnemies)}</div>
     </div>
 
     <div class="codex-section">
@@ -382,19 +469,172 @@ function renderCodexModal(hud: HudSnapshot, state: GameState): void {
     </div>
 
     <div class="codex-section">
-      <div class="codex-section-title">解放済みTier（迎撃ドローン：6機統合で×7.2倍）</div>
+      <div class="codex-section-title">解放済みTier（旗艦マルチレーザー：7連射統合で威力×5.2倍）</div>
+      <div class="codex-tier-row">${cannonTierCards}</div>
+    </div>
+
+    <div class="codex-section">
+      <div class="codex-section-title">解放済みTier（迎撃ドローン：6機統合で×5.2倍）</div>
       <div class="codex-tier-row">${droneTierCards}</div>
     </div>
 
     <div class="codex-section">
-      <div class="codex-section-title">解放済みTier（防衛ライン：5枚統合で×6.2倍）</div>
+      <div class="codex-section-title">解放済みTier（防衛ライン：5枚統合で×4.8倍）</div>
       <div class="codex-tier-row">${shieldTierCards}</div>
     </div>
   `;
 }
 
+for (const def of RESEARCH_DEFS) {
+  const btn = document.createElement('button');
+  btn.type = 'button';
+  btn.className = 'upg-btn dm-res-btn';
+  btn.innerHTML = `
+    <div class="upg-main">
+      <div class="upg-name">
+        <span class="dm-tag">${def.tag}</span> ${def.name}
+        <span data-rlv class="upg-lv"></span>
+      </div>
+      <div data-rdesc class="upg-desc"></div>
+    </div>
+    <div class="upg-cost-wrap">
+      <div data-rcost class="upg-cost stat-dm"></div>
+    </div>
+  `;
+  dmResearchGridEl.appendChild(btn);
+  researchButtons[def.id] = btn;
+}
+
+function renderDmModal(hud: HudSnapshot, state: GameState): void {
+  dmModalSummaryEl.innerHTML = `
+    <span>使用可能 DM: <strong class="stat-dm">${formatNumber(hud.darkMatter)}</strong></span>
+    <span>累計獲得 DM: <strong class="stat-dm">${formatNumber(hud.totalDarkMatter)}</strong>（火力 ×${hud.dmMultiplier.toFixed(2)} 維持）</span>
+    ${
+      hud.autoBeamUnlocked
+        ? `<button id="btn-toggle-autobeam" type="button" class="btn-ghost dm-auto-toggle ${hud.autoBeamEnabled ? 'is-active' : ''}">オートレーザー: ${hud.autoBeamEnabled ? 'ON' : 'OFF'}</button>`
+        : '<span>オート軌道レーザー: <strong>未解放</strong></span>'
+    }
+  `;
+  const toggleBtn = document.getElementById('btn-toggle-autobeam');
+  if (toggleBtn) {
+    toggleBtn.addEventListener('click', () => game.toggleAutoBeam());
+  }
+
+  for (const def of RESEARCH_DEFS) {
+    const btn = researchButtons[def.id];
+    const lv = state.research[def.id] ?? 0;
+    const isMax = lv >= def.max;
+    const cost = getResearchCost(def, lv);
+    const canBuy = !isMax && hud.darkMatter >= cost;
+
+    const lvEl = btn.querySelector('[data-rlv]');
+    const descEl = btn.querySelector('[data-rdesc]');
+    const costEl = btn.querySelector('[data-rcost]');
+
+    if (lvEl) lvEl.textContent = isMax ? 'MAX' : `Lv.${lv}/${def.max}`;
+    if (descEl) descEl.textContent = def.describe(lv);
+    if (costEl) costEl.textContent = isMax ? '研究完了' : `${formatNumber(cost)} DM`;
+    btn.disabled = !canBuy;
+  }
+}
+
+for (const def of MODULE_DEFS) {
+  const card = document.createElement('div');
+  card.className = 'module-card';
+  card.style.setProperty('--mod-accent', def.color);
+  card.innerHTML = `
+    <div class="module-card-head">
+      <div class="module-name-wrap">
+        <span class="module-tag">${def.tag}</span>
+        <span>${def.name}</span>
+      </div>
+      <span data-mlv class="module-lv"></span>
+    </div>
+    <div data-mdesc class="module-desc"></div>
+    <div data-mmats class="upg-mats hidden"></div>
+    <div class="module-actions">
+      <button data-mequip type="button" class="btn-ghost module-equip-btn">装備する</button>
+      <button data-mupg type="button" class="btn-ghost module-upg-btn">強化</button>
+    </div>
+  `;
+  moduleGridEl.appendChild(card);
+  moduleUi[def.id] = {
+    card,
+    lvEl: card.querySelector<HTMLElement>('[data-mlv]')!,
+    descEl: card.querySelector<HTMLElement>('[data-mdesc]')!,
+    matsEl: card.querySelector<HTMLElement>('[data-mmats]')!,
+    equipBtn: card.querySelector<HTMLButtonElement>('[data-mequip]')!,
+    upgBtn: card.querySelector<HTMLButtonElement>('[data-mupg]')!
+  };
+}
+
+function renderModuleModal(hud: HudSnapshot, state: GameState): void {
+  const unlockedCount = MODULE_DEFS.filter((d) => (state.modules[d.id] ?? 0) > 0).length;
+  moduleModalSummaryEl.innerHTML = `
+    <span>装備中: <strong>${hud.equippedModuleName}</strong></span>
+    <span>解放済: <strong>${unlockedCount}/${MODULE_DEFS.length} 種</strong></span>
+    <span>所持CR: <strong class="stat-credits">${formatNumber(hud.credits)}</strong></span>
+    <span>装甲片: <strong style="color:#93c5fd">${formatNumber(hud.materials.alloy)}</strong></span>
+    <span>量子コア: <strong style="color:#d8b4fe">${formatNumber(hud.materials.quantum)}</strong></span>
+    <span>プラズマ: <strong style="color:#fdba74">${formatNumber(hud.materials.plasma)}</strong></span>
+    <span>クロノ: <strong style="color:#67e8f9">${formatNumber(hud.materials.chrono)}</strong></span>
+    <span>星核: <strong style="color:#fda4af">${formatNumber(hud.materials.starcore)}</strong></span>
+  `;
+
+  for (const def of MODULE_DEFS) {
+    const ui = moduleUi[def.id];
+    const lv = state.modules[def.id] ?? 0;
+    const isUnlocked = lv > 0;
+    const isEquipped = state.equippedModule === def.id;
+    const isMax = lv >= def.max;
+
+    ui.card.classList.toggle('is-equipped', isEquipped);
+    ui.lvEl.textContent = !isUnlocked ? '未解放' : isMax ? 'MAX' : `Lv.${lv}/${def.max}`;
+    ui.descEl.textContent = def.describe(lv);
+
+    ui.equipBtn.classList.toggle('is-equipped', isEquipped);
+    ui.equipBtn.disabled = !isUnlocked || isEquipped;
+    ui.equipBtn.textContent = isEquipped ? '装備中' : isUnlocked ? '装備する' : '未解放';
+
+    if (isMax) {
+      ui.upgBtn.disabled = true;
+      ui.upgBtn.textContent = '最大強化';
+      ui.matsEl.classList.add('hidden');
+    } else {
+      const crCost = getModuleCreditCost(def, lv);
+      const matCost = getModuleMaterialCost(def.id, lv);
+      const canMat = MATERIAL_IDS.every((mid) => hud.materials[mid] >= matCost[mid]);
+      const canBuy = hud.credits >= crCost && canMat;
+
+      ui.upgBtn.disabled = !canBuy;
+      ui.upgBtn.textContent = `${isUnlocked ? '強化' : '解放'} (${formatNumber(crCost)} CR)`;
+
+      const reqMids = MATERIAL_IDS.filter((mid) => matCost[mid] > 0);
+      if (reqMids.length > 0) {
+        ui.matsEl.classList.remove('hidden');
+        const nextHtml = reqMids
+          .map((mid) => {
+            const have = hud.materials[mid];
+            const need = matCost[mid];
+            const ok = have >= need;
+            const meta = MATERIAL_META[mid];
+            return `<span class="req-pill ${ok ? 'ok' : 'lack'}" style="--mat-color:${meta.color}">${meta.shortName} ${have}/${need}</span>`;
+          })
+          .join('');
+        if (ui.matsEl.innerHTML !== nextHtml) {
+          ui.matsEl.innerHTML = nextHtml;
+        }
+      } else {
+        ui.matsEl.classList.add('hidden');
+      }
+    }
+  }
+}
+
 function setStatsOpen(open: boolean): void {
   if (open && isCodexOpen) setCodexOpen(false);
+  if (open && isDmOpen) setDmOpen(false);
+  if (open && isModulesOpen) setModulesOpen(false);
   isStatsOpen = open;
   statsModalEl.classList.toggle('hidden', !open);
   btnStatsModal.classList.toggle('is-active', open);
@@ -405,12 +645,38 @@ function setStatsOpen(open: boolean): void {
 
 function setCodexOpen(open: boolean): void {
   if (open && isStatsOpen) setStatsOpen(false);
+  if (open && isDmOpen) setDmOpen(false);
+  if (open && isModulesOpen) setModulesOpen(false);
   isCodexOpen = open;
   codexModalEl.classList.toggle('hidden', !open);
   btnCodex.classList.toggle('is-active', open);
   if (open && latestHud && latestState) {
     lastCodexSignature = '';
     renderCodexModal(latestHud, latestState);
+  }
+}
+
+function setDmOpen(open: boolean): void {
+  if (open && isStatsOpen) setStatsOpen(false);
+  if (open && isCodexOpen) setCodexOpen(false);
+  if (open && isModulesOpen) setModulesOpen(false);
+  isDmOpen = open;
+  dmModalEl.classList.toggle('hidden', !open);
+  btnDmLab.classList.toggle('is-active', open);
+  if (open && latestHud && latestState) {
+    renderDmModal(latestHud, latestState);
+  }
+}
+
+function setModulesOpen(open: boolean): void {
+  if (open && isStatsOpen) setStatsOpen(false);
+  if (open && isCodexOpen) setCodexOpen(false);
+  if (open && isDmOpen) setDmOpen(false);
+  isModulesOpen = open;
+  moduleModalEl.classList.toggle('hidden', !open);
+  btnModules.classList.toggle('is-active', open);
+  if (open && latestHud && latestState) {
+    renderModuleModal(latestHud, latestState);
   }
 }
 
@@ -426,10 +692,33 @@ codexModalEl.addEventListener('click', (e) => {
   if (e.target === codexModalEl) setCodexOpen(false);
 });
 
+btnDmLab.addEventListener('click', () => setDmOpen(!isDmOpen));
+btnCloseDm.addEventListener('click', () => setDmOpen(false));
+dmModalEl.addEventListener('click', (e) => {
+  if (e.target === dmModalEl) setDmOpen(false);
+});
+
+btnModules.addEventListener('click', () => setModulesOpen(!isModulesOpen));
+btnCloseModules.addEventListener('click', () => setModulesOpen(false));
+moduleModalEl.addEventListener('click', (e) => {
+  if (e.target === moduleModalEl) setModulesOpen(false);
+});
+
 window.addEventListener('keydown', (e) => {
   if (e.key === 'Escape') {
     if (isStatsOpen) setStatsOpen(false);
     if (isCodexOpen) setCodexOpen(false);
+    if (isDmOpen) setDmOpen(false);
+    if (isModulesOpen) setModulesOpen(false);
+    return;
+  }
+  const anyModalOpen = isStatsOpen || isCodexOpen || isDmOpen || isModulesOpen;
+  if (anyModalOpen) return;
+  if (e.code === 'Space' && !e.repeat) {
+    e.preventDefault();
+    game.triggerOrbitalBeam();
+  } else if ((e.key === 'f' || e.key === 'F') && latestHud?.waveHold) {
+    game.advanceToFrontier();
   }
 });
 
@@ -452,9 +741,23 @@ function renderMergeButtons(
   for (const opt of options) {
     const key = `${opt.kind}-${opt.fromTier}`;
     const nextStyle = getTierStyle(opt.toTier);
-    const unitLabel = opt.kind === 'drone' ? '機' : '枚';
-    const title = opt.kind === 'drone' ? 'ドローン上位統合' : '防衛ライン上位統合';
-    const bonusText = opt.kind === 'drone' ? '性能・HP ×7.2倍' : '耐久・回復 ×6.2倍';
+    const unitLabel = opt.kind === 'cannon' ? '連射' : opt.kind === 'drone' ? '機' : '枚';
+    const title =
+      opt.kind === 'cannon'
+        ? 'マルチレーザー上位統合'
+        : opt.kind === 'drone'
+          ? 'ドローン上位統合'
+          : '防衛ライン上位統合';
+    const bonusText =
+      opt.kind === 'cannon'
+        ? '単発威力 ×5.2倍'
+        : opt.kind === 'drone'
+          ? '性能・HP ×5.2倍'
+          : '耐久・回復 ×4.8倍';
+    const subDesc =
+      opt.kind === 'cannon'
+        ? `${bonusText}（連射数が1に戻り再び7連射まで増設可能）`
+        : `${bonusText}（T${opt.fromTier}枠が空いて再増設可能）`;
 
     let btn = container.querySelector<HTMLButtonElement>(`[data-merge-key="${key}"]`);
     if (!btn) {
@@ -466,7 +769,7 @@ function renderMergeButtons(
       btn.innerHTML = `
         <div class="upg-main">
           <div class="upg-name">${title} <span class="merge-badge">T${opt.fromTier}×${opt.needCount} → T${opt.toTier}×1</span></div>
-          <div class="upg-desc">${bonusText}（T${opt.fromTier}枠が空いて再増設可能）</div>
+          <div class="upg-desc">${subDesc}</div>
           <div data-merge-mats class="upg-mats"></div>
         </div>
         <div class="upg-cost"><span data-merge-cr></span><div data-merge-sub class="merge-sub"></div></div>
@@ -488,13 +791,25 @@ function renderMergeButtons(
     if (subEl && subEl.textContent !== subText) subEl.textContent = subText;
 
     if (matsEl) {
-      const matsHtml = MATERIAL_IDS.map((mid) => {
-        const have = hud.materials[mid];
-        const need = opt.materialCost[mid];
-        const ok = have >= need;
-        const meta = MATERIAL_META[mid];
-        return `<span class="req-pill ${ok ? 'ok' : 'lack'}" style="--mat-color:${meta.color}">${meta.shortName} ${have}/${need}</span>`;
-      }).join('');
+      const wavePill =
+        opt.requiredWave !== undefined
+          ? (() => {
+              const curW = opt.currentWave ?? hud.wave;
+              const ok = curW >= opt.requiredWave;
+              return `<span class="req-pill ${ok ? 'ok' : 'lack'}" style="--mat-color:#facc15">W${opt.requiredWave}到達 (現在W${curW})</span>`;
+            })()
+          : '';
+      const matsHtml =
+        wavePill +
+        MATERIAL_IDS.filter((mid) => opt.materialCost[mid] > 0)
+          .map((mid) => {
+            const have = hud.materials[mid];
+            const need = opt.materialCost[mid];
+            const ok = have >= need;
+            const meta = MATERIAL_META[mid];
+            return `<span class="req-pill ${ok ? 'ok' : 'lack'}" style="--mat-color:${meta.color}">${meta.shortName} ${have}/${need}</span>`;
+          })
+          .join('');
       if (matsEl.innerHTML !== matsHtml) {
         matsEl.innerHTML = matsHtml;
       }
@@ -506,7 +821,28 @@ function renderHud(hud: HudSnapshot, state: GameState): void {
   latestHud = hud;
   latestState = state;
   waveBannerEl.textContent = hud.waveBanner;
-  uiWave.textContent = String(hud.wave);
+  waveBannerEl.style.borderColor = hud.sectorAccent;
+
+  uiSectorPill.textContent = `S${hud.sector}: ${hud.sectorName}`;
+  uiSectorPill.title = hud.sectorSubtitle;
+  uiSectorPill.style.setProperty('--sec-accent', hud.sectorAccent);
+
+  uiWave.textContent = String(hud.localWave);
+  uiTotalWave.textContent = hud.sector > 1 ? `/100 (W${hud.wave})` : '/100';
+  uiHoldPill.classList.toggle('is-holding', hud.waveHold);
+  uiHoldPill.textContent = hud.waveHold ? '防衛周回中' : '進行: 自動';
+  btnFrontier.classList.toggle('hidden', !hud.waveHold);
+  if (hud.waveHold) {
+    btnFrontier.textContent =
+      hud.frontierWave > hud.wave ? `最前線へ再進撃 (W${hud.frontierWave})` : '自動進撃を再開';
+  }
+
+  const ocActive = hud.overclockTimer > 0;
+  uiOcWrap.classList.toggle('hidden', !ocActive);
+  if (ocActive) {
+    uiOc.textContent = `${Math.ceil(hud.overclockTimer)}s`;
+  }
+
   uiCredits.textContent = formatNumber(hud.credits);
   uiDps.textContent = formatNumber(hud.dps);
   btnSfx.textContent = hud.sfx ? '音: ON' : '音: OFF';
@@ -514,11 +850,13 @@ function renderHud(hud: HudSnapshot, state: GameState): void {
   uiMatAlloy.textContent = formatNumber(hud.materials.alloy);
   uiMatQuantum.textContent = formatNumber(hud.materials.quantum);
   uiMatPlasma.textContent = formatNumber(hud.materials.plasma);
+  uiMatChrono.textContent = formatNumber(hud.materials.chrono);
+  uiMatStarcore.textContent = formatNumber(hud.materials.starcore);
 
   const st = hud.status;
-  stBase.textContent = `威力 ${formatNumber(st.baseDamage)} / ${st.baseFireRate.toFixed(1)}発s`;
+  stBase.textContent = `T${st.cannonTier} 威力 ${formatNumber(st.baseDamage)} / ${hud.equippedModuleName}`;
   stDrone.textContent = `${st.dronesAlive}/${st.dronesTotal}機 (${formatTierSummary(st.droneTiers, '機')})`;
-  stEnemy.textContent = `${formatNumber(st.enemyHp.scout)} / ${formatNumber(st.enemyHp.striker)} / ${formatNumber(st.enemyHp.commander)} (ボス${formatNumber(st.enemyHp.boss)})`;
+  stEnemy.textContent = `${formatNumber(st.enemyHp.scout)} / ${formatNumber(st.enemyHp.aegis)} / 小ボス${formatNumber(st.enemyHp.miniBossBuster)}`;
   stEBullet.textContent = `HP ${formatNumber(st.enemyBulletHpNormal)} (ボス${formatNumber(st.enemyBulletHpBoss)}) / 威力 ${formatNumber(st.enemyBulletDmgNormal)}`;
 
   if (isStatsOpen) {
@@ -527,9 +865,18 @@ function renderHud(hud: HudSnapshot, state: GameState): void {
   if (isCodexOpen) {
     renderCodexModal(hud, state);
   }
+  if (isDmOpen) {
+    renderDmModal(hud, state);
+  }
+  if (isModulesOpen) {
+    renderModuleModal(hud, state);
+  }
 
-  uiDmWrap.classList.toggle('hidden', hud.darkMatter <= 0);
-  if (hud.darkMatter > 0) {
+  btnDmLab.classList.toggle('has-ready', hud.canAffordAnyResearch);
+  btnModules.classList.toggle('has-ready', hud.canAffordAnyModule);
+
+  uiDmWrap.classList.toggle('hidden', hud.totalDarkMatter <= 0 && hud.darkMatter <= 0);
+  if (hud.totalDarkMatter > 0 || hud.darkMatter > 0) {
     uiDm.textContent = formatNumber(hud.darkMatter);
     uiDmMult.textContent = `x${hud.dmMultiplier.toFixed(2)}`;
   }
@@ -543,10 +890,36 @@ function renderHud(hud: HudSnapshot, state: GameState): void {
   uiWaveBar.style.width = `${hud.totalWaveEnemies ? (hud.defeatedCount / hud.totalWaveEnemies) * 100 : 0}%`;
 
   btnBeam.disabled = hud.beamCooldown > 0;
-  btnBeam.textContent = hud.beamCooldown > 0 ? `軌道レーザー (${Math.ceil(hud.beamCooldown)}s)` : '軌道レーザー発射';
+  const autoTag = hud.autoBeamUnlocked && hud.autoBeamEnabled ? ' [AUTO]' : '';
+  btnBeam.textContent =
+    hud.beamCooldown > 0
+      ? `軌道レーザー (${Math.ceil(hud.beamCooldown)}s)${autoTag}`
+      : `軌道レーザー発射${autoTag}`;
+
+  const beamRatio =
+    hud.beamCooldownMax > 0
+      ? Math.max(0, Math.min(1, 1 - hud.beamCooldown / hud.beamCooldownMax))
+      : 1;
+  uiBeamRing.style.strokeDasharray = `${RADIAL_CIRCUMFERENCE.toFixed(2)}`;
+  uiBeamRing.style.strokeDashoffset = `${(RADIAL_CIRCUMFERENCE * (1 - beamRatio)).toFixed(2)}`;
+  uiBeamRingWrap.classList.toggle('is-ready', hud.beamCooldown <= 0);
+  uiBeamText.textContent = hud.beamCooldown > 0 ? `${hud.beamCooldown.toFixed(1)}s` : 'RDY';
+
+  const showModGauge = hud.moduleCooldownMax > 0;
+  uiModGaugeWrap.classList.toggle('hidden', !showModGauge);
+  if (showModGauge) {
+    const modRatio = Math.max(0, Math.min(1, 1 - hud.moduleCooldown / hud.moduleCooldownMax));
+    uiModLabel.textContent = hud.equippedModule === 'emp' ? 'EMPパルス' : 'ホーミング';
+    uiModRing.style.strokeDasharray = `${RADIAL_CIRCUMFERENCE.toFixed(2)}`;
+    uiModRing.style.strokeDashoffset = `${(RADIAL_CIRCUMFERENCE * (1 - modRatio)).toFixed(2)}`;
+    uiModGaugeWrap.classList.toggle('mod-emp', hud.equippedModule === 'emp');
+    uiModGaugeWrap.classList.toggle('mod-homing', hud.equippedModule === 'homing');
+    uiModGaugeWrap.classList.toggle('is-ready', hud.moduleCooldown <= 0.15);
+    uiModText.textContent = hud.moduleCooldown > 0.05 ? `${hud.moduleCooldown.toFixed(1)}s` : 'RDY';
+  }
 
   const affordableByCat: Record<UpgradeCategory, boolean> = {
-    base: false,
+    base: hud.cannonMerges.some((m) => m.canMerge),
     drone: hud.droneMerges.some((m) => m.canMerge),
     defense: hud.shieldMerges.some((m) => m.canMerge),
     other: false
@@ -564,7 +937,7 @@ function renderHud(hud: HudSnapshot, state: GameState): void {
     const isLocked = def.unlockWave !== undefined && hud.highestWave < def.unlockWave;
     const plan =
       !isLocked && !isMax
-        ? calculateBulkUpgrade(def, lv, state.credits, hud.materials, buyMode)
+        ? calculateBulkUpgrade(def, lv, state, buyMode)
         : { count: 0, creditCost: 0, materialCost: null, canBuy: false };
     const matReq = !isLocked && !isMax ? plan.materialCost : null;
     const canBuy = !isLocked && !isMax && plan.canBuy;
@@ -581,37 +954,40 @@ function renderHud(hud: HudSnapshot, state: GameState): void {
 
     if (lvEl) {
       if (isLocked) lvEl.textContent = `Wave ${def.unlockWave}解放`;
+      else if (def.id === 'multishot') lvEl.textContent = isMax ? '統合可能!' : `T${state.cannonTier} ${1 + lv}/${1 + def.max}`;
       else if (def.id === 'drones' || def.id === 'shieldLayers') lvEl.textContent = isMax ? '統合可能!' : `${lv}/${def.max}`;
       else lvEl.textContent = isMax ? 'MAX' : `Lv.${lv}`;
     }
     if (descEl) descEl.textContent = isLocked ? `Wave ${def.unlockWave} 到達で解放` : def.describe(lv, state);
     if (costEl) {
       if (isLocked) costEl.textContent = 'LOCKED';
-      else if (isMax) costEl.textContent = def.id === 'drones' || def.id === 'shieldLayers' ? '統合待ち' : '完了';
+      else if (isMax)
+        costEl.textContent =
+          def.id === 'multishot' || def.id === 'drones' || def.id === 'shieldLayers' ? '統合待ち' : '完了';
       else costEl.textContent = `${formatNumber(plan.creditCost)} CR`;
     }
     if (buyCountEl) {
       const showCount = !isLocked && !isMax && (buyMode !== 1 || plan.count > 1);
       buyCountEl.classList.toggle('hidden', !showCount);
       if (showCount) {
-        const countLabel =
-          buyMode === 'max' && !plan.canBuy
-            ? '+1 (不足)'
-            : `+${plan.count}`;
+        const countLabel = buyMode === 'max' && !plan.canBuy ? '+1 (不足)' : `+${plan.count}`;
         if (buyCountEl.textContent !== countLabel) buyCountEl.textContent = countLabel;
       }
     }
 
     if (matsEl) {
-      if (matReq) {
+      const requiredMids = matReq ? MATERIAL_IDS.filter((mid) => matReq[mid] > 0) : [];
+      if (matReq && requiredMids.length > 0) {
         matsEl.classList.remove('hidden');
-        const nextHtml = MATERIAL_IDS.map((mid) => {
-          const have = hud.materials[mid];
-          const need = matReq[mid];
-          const ok = have >= need;
-          const meta = MATERIAL_META[mid];
-          return `<span class="req-pill ${ok ? 'ok' : 'lack'}" style="--mat-color:${meta.color}">${meta.shortName} ${have}/${need}</span>`;
-        }).join('');
+        const nextHtml = requiredMids
+          .map((mid) => {
+            const have = hud.materials[mid];
+            const need = matReq[mid];
+            const ok = have >= need;
+            const meta = MATERIAL_META[mid];
+            return `<span class="req-pill ${ok ? 'ok' : 'lack'}" style="--mat-color:${meta.color}">${meta.shortName} ${have}/${need}</span>`;
+          })
+          .join('');
         if (matsEl.innerHTML !== nextHtml) {
           matsEl.innerHTML = nextHtml;
         }
@@ -623,6 +999,7 @@ function renderHud(hud: HudSnapshot, state: GameState): void {
     btn.disabled = !canBuy;
   }
 
+  renderMergeButtons(mergeContainers.base, hud.cannonMerges, hud, () => game.mergeCannon());
   renderMergeButtons(mergeContainers.drone, hud.droneMerges, hud, (fromTier) => game.mergeDrones(fromTier));
   renderMergeButtons(mergeContainers.defense, hud.shieldMerges, hud, (fromTier) => game.mergeShieldLayers(fromTier));
 
@@ -638,7 +1015,9 @@ function renderHud(hud: HudSnapshot, state: GameState): void {
   btnPrestige.disabled = hud.pendingDarkMatter <= 0;
   btnPrestige.textContent = `+${formatNumber(hud.pendingDarkMatter)} DM`;
   uiPrestigeDesc.textContent =
-    hud.pendingDarkMatter > 0 ? `全火力 +${hud.pendingDarkMatter * 25}% で周回` : 'Wave 5 到達で解放';
+    hud.pendingDarkMatter > 0
+      ? `全火力 +${formatNumber(hud.pendingDarkMatter * 25)}% で周回`
+      : `Wave ${PRESTIGE_UNLOCK_WAVE}（小ボス）到達で解放`;
 }
 
 function formatDurationJa(sec: number): string {
@@ -659,6 +1038,8 @@ function showOfflineModal(report: OfflineRewardReport): void {
     <div class="data-row"><span>回収：チタン装甲片</span><strong style="color:#93c5fd">+${formatNumber(report.materialsEarned.alloy)}</strong></div>
     <div class="data-row"><span>回収：量子コア</span><strong style="color:#d8b4fe">+${formatNumber(report.materialsEarned.quantum)}</strong></div>
     <div class="data-row"><span>回収：プラズマ結晶</span><strong style="color:#fdba74">+${formatNumber(report.materialsEarned.plasma)}</strong></div>
+    <div class="data-row"><span>回収：クロノ結晶</span><strong style="color:#67e8f9">+${formatNumber(report.materialsEarned.chrono)}</strong></div>
+    <div class="data-row"><span>回収：星核フラグメント</span><strong style="color:#fda4af">+${formatNumber(report.materialsEarned.starcore)}</strong></div>
   `;
   offlineModalEl.classList.remove('hidden');
 }
@@ -673,10 +1054,19 @@ const game = new OrbitalInvadersGame(canvas, canvasWrap, renderHud, showOfflineM
 for (const def of UPGRADE_DEFS) {
   upgradeButtons[def.id].addEventListener('click', () => game.purchaseUpgrade(def.id, buyMode));
 }
+for (const def of RESEARCH_DEFS) {
+  researchButtons[def.id].addEventListener('click', () => game.purchaseResearch(def.id));
+}
+for (const def of MODULE_DEFS) {
+  moduleUi[def.id].equipBtn.addEventListener('click', () => game.equipModule(def.id));
+  moduleUi[def.id].upgBtn.addEventListener('click', () => game.upgradeModule(def.id));
+}
 
 canvas.addEventListener('pointermove', (e) => game.handleCanvasPointerMove(e.clientX, e.clientY));
 canvas.addEventListener('pointerdown', (e) => game.handleCanvasClick(e.clientX, e.clientY));
 btnBeam.addEventListener('click', () => game.triggerOrbitalBeam());
+btnFrontier.addEventListener('click', () => game.advanceToFrontier());
+uiHoldPill.addEventListener('click', () => game.toggleWaveHold());
 btnPrestige.addEventListener('click', () => game.prestige());
 btnSfx.addEventListener('click', () => game.toggleSfx());
 btnReset.addEventListener('click', () => game.reset());

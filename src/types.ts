@@ -1,6 +1,45 @@
-export type EnemyType = 'scout' | 'striker' | 'commander' | 'boss';
+export type EnemyType =
+  | 'scout'
+  | 'striker'
+  | 'commander'
+  | 'aegis'
+  | 'splitter'
+  | 'sniper'
+  | 'interceptor'
+  | 'ufo'
+  | 'miniBossAssault'
+  | 'miniBossCarrier'
+  | 'miniBossBuster'
+  | 'midBoss'
+  | 'grandBoss';
 
-export type MaterialId = 'alloy' | 'quantum' | 'plasma';
+export type BossTier = 'mini' | 'mid' | 'grand';
+
+export type AnomalyKind = 'warp' | 'giant' | 'clone';
+
+export type FormationId =
+  | 'grid'
+  | 'vspear'
+  | 'pincer'
+  | 'swarm'
+  | 'phalanx'
+  | 'miniBoss'
+  | 'midBoss'
+  | 'grandBoss';
+
+export type EnemyBulletKind =
+  | 'standard'
+  | 'aimed'
+  | 'burst'
+  | 'cluster'
+  | 'clusterChild'
+  | 'sniper'
+  | 'heavyMissile'
+  | 'bossSpread'
+  | 'bossLaser'
+  | 'bossRain';
+
+export type MaterialId = 'alloy' | 'quantum' | 'plasma' | 'chrono' | 'starcore';
 
 export type MaterialInventory = Record<MaterialId, number>;
 
@@ -19,6 +58,44 @@ export type UpgradeId =
   | 'shieldLayers'
   | 'creditAmp';
 
+export type ModuleId = 'homing' | 'chain' | 'nova' | 'emp';
+
+export type ModuleLevels = Record<ModuleId, number>;
+
+export interface ModuleDef {
+  id: ModuleId;
+  name: string;
+  tag: string;
+  color: string;
+  baseCost: number;
+  scale: number;
+  max: number;
+  describe: (level: number) => string;
+}
+
+export type ResearchId =
+  | 'autoBeam'
+  | 'autoMagnet'
+  | 'startCredits'
+  | 'critCannon'
+  | 'droneAi'
+  | 'dmExtractor'
+  | 'mergeDiscount'
+  | 'overclockExt'
+  | 'startTier';
+
+export type ResearchLevels = Record<ResearchId, number>;
+
+export interface ResearchDef {
+  id: ResearchId;
+  name: string;
+  tag: string;
+  baseCost: number;
+  scale: number;
+  max: number;
+  describe: (level: number) => string;
+}
+
 export interface UpgradeLevels {
   damage: number;
   fireRate: number;
@@ -34,6 +111,7 @@ export interface UpgradeLevels {
 export interface CodexData {
   kills: Record<EnemyType, number>;
   materialsFound: Record<MaterialId, number>;
+  maxCannonTier: number;
   maxDroneTier: number;
   maxShieldTier: number;
 }
@@ -43,9 +121,19 @@ export interface GameState {
   credits: number;
   wave: number;
   highestWave: number;
+  frontierWave: number;
+  waveHold: boolean;
+  highestSectorCleared: number;
   darkMatter: number;
+  totalDarkMatter: number;
+  research: ResearchLevels;
+  equippedModule: ModuleId | null;
+  modules: ModuleLevels;
+  autoBeamEnabled: boolean;
   sfx: boolean;
   materials: MaterialInventory;
+  // Cannon (Multi-laser) tier (1-based)
+  cannonTier: number;
   // Index 0 = Tier 1 count, Index 1 = Tier 2 count, ...
   droneTiers: number[];
   shieldTiers: number[];
@@ -62,18 +150,21 @@ export interface UpgradeDef {
   max: number;
   initialLevel: number;
   unlockWave?: number;
-  materialCost?: (currentLevel: number) => MaterialInventory;
+  costMultiplier?: (state: GameState) => number;
+  materialCost?: (currentLevel: number, state: GameState) => MaterialInventory;
   describe: (level: number, state: GameState) => string;
 }
 
 export interface MergeOption {
-  kind: 'drone' | 'shield';
+  kind: 'cannon' | 'drone' | 'shield';
   fromTier: number; // 1-based (e.g. 1 means Tier 1 -> Tier 2)
   toTier: number;
   haveCount: number;
   needCount: number;
   creditCost: number;
   materialCost: MaterialInventory;
+  requiredWave?: number;
+  currentWave?: number;
   canMerge: boolean;
 }
 
@@ -100,8 +191,36 @@ export interface Enemy {
   maxHp: number;
   reward: number;
   color: string;
+  coreColor?: string;
   hitFlash: number;
   fireTimer: number;
+  bossTier?: BossTier;
+  isSplitChild?: boolean;
+  isBonus?: boolean;
+  vx?: number;
+  aimTimer?: number;
+  aimDuration?: number;
+  aimTargetX?: number;
+  aimTargetY?: number;
+  burstRemaining?: number;
+  burstCooldown?: number;
+  burstKind?: EnemyBulletKind;
+  attackStep?: number;
+  summonTimer?: number;
+  summonsDone?: number;
+  phase?: number;
+  wingAngle?: number;
+  shieldTimer?: number;
+  shieldCooldown?: number;
+  dashCooldown?: number;
+  dashVx?: number;
+  gravityCooldown?: number;
+  lastVolleyId?: number;
+  volleyHits?: number;
+  anomalyKind?: AnomalyKind;
+  anomalyTimer?: number;
+  anomalyCloned?: boolean;
+  interceptCooldown?: number;
 }
 
 export interface DroneUnit {
@@ -131,9 +250,12 @@ export interface Bullet {
   color: string;
   r: number;
   antiAir?: boolean;
+  isCrit?: boolean;
+  volleyId?: number;
 }
 
 export interface EnemyBullet {
+  kind: EnemyBulletKind;
   x: number;
   y: number;
   vx: number;
@@ -145,6 +267,8 @@ export interface EnemyBullet {
   color: string;
   r: number;
   isBoss: boolean;
+  splitY?: number;
+  priorityBonus?: number;
 }
 
 export interface DropItem {
@@ -166,6 +290,34 @@ export interface InterceptBeam {
   color: string;
   life: number;
   maxLife: number;
+}
+
+export interface HomingMissile {
+  x: number;
+  y: number;
+  vx: number;
+  vy: number;
+  dmg: number;
+  life: number;
+  color: string;
+}
+
+export interface LightningArc {
+  points: Point[];
+  color: string;
+  life: number;
+  maxLife: number;
+}
+
+export interface ShockwaveRing {
+  x: number;
+  y: number;
+  r: number;
+  maxR: number;
+  color: string;
+  life: number;
+  maxLife: number;
+  isEmp?: boolean;
 }
 
 export interface Particle {
@@ -195,19 +347,26 @@ export interface FloatText {
 }
 
 export interface CombatStatusSummary {
+  cannonTier: number;
   baseDamage: number;
   baseFireRate: number;
   baseShots: number;
+  critChance: number;
   dronesAlive: number;
   dronesTotal: number;
   droneTiers: number[];
   droneInterceptDmgT1: number;
+  droneInterceptCooldown: number;
   droneAttackDmgT1: number;
   droneMaxHpT1: number;
   droneRespawnSec: number;
   shieldTiers: number[];
   shieldRegenPerSec: number;
   creditMultiplier: number;
+  sectorPowerMult: number;
+  sectorDefenseMult: number;
+  sectorCreditMult: number;
+  sectorDropMult: number;
   enemyHp: Record<EnemyType, number>;
   enemyReward: Record<EnemyType, number>;
   enemyBulletHpNormal: number;
@@ -226,11 +385,28 @@ export interface OfflineRewardReport {
 
 export interface HudSnapshot {
   wave: number;
+  frontierWave: number;
+  waveHold: boolean;
+  sector: number;
+  localWave: number;
+  sectorName: string;
+  sectorSubtitle: string;
+  sectorAccent: string;
   highestWave: number;
+  highestSectorCleared: number;
+  formationName: string;
+  overclockTimer: number;
   credits: number;
   dps: number;
   darkMatter: number;
+  totalDarkMatter: number;
   dmMultiplier: number;
+  autoBeamUnlocked: boolean;
+  autoBeamEnabled: boolean;
+  canAffordAnyResearch: boolean;
+  equippedModule: ModuleId | null;
+  equippedModuleName: string;
+  canAffordAnyModule: boolean;
   sfx: boolean;
   materials: MaterialInventory;
   shieldHp: number;
@@ -241,8 +417,13 @@ export interface HudSnapshot {
   defeatedCount: number;
   totalWaveEnemies: number;
   beamCooldown: number;
+  beamCooldownMax: number;
+  moduleCooldown: number;
+  moduleCooldownMax: number;
   pendingDarkMatter: number;
   waveBanner: string;
+  cannonTier: number;
+  cannonMerges: MergeOption[];
   droneMerges: MergeOption[];
   shieldMerges: MergeOption[];
   status: CombatStatusSummary;
