@@ -1,0 +1,173 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>ORBITAL INVADERS — SF放置インベーダー</title>
+</head>
+<body>
+  <div class="app">
+    <header class="topbar">
+      <div class="brand">
+        <span class="title">ORBITAL INVADERS</span>
+        <span class="subtitle">IDLE DEFENSE COMMAND</span>
+      </div>
+      <div class="stats">
+        <span class="pill">WAVE <strong id="ui-wave">1</strong></span>
+        <span class="stat-box"><strong id="ui-credits" class="stat-credits">0</strong> <small>CR</small></span>
+        <span class="stat-box"><small>DPS</small> <strong id="ui-dps">0</strong></span>
+        <span id="ui-dm-wrap" class="stat-box hidden"><small>DM</small> <strong id="ui-dm" class="stat-dm">0</strong> (<span id="ui-dm-mult">x1.0</span>)</span>
+      </div>
+      <div class="topbar-actions">
+        <button id="btn-codex" class="btn-ghost btn-accent-outline" type="button">図鑑</button>
+        <button id="btn-stats-modal" class="btn-ghost btn-accent-outline" type="button">戦況データ</button>
+        <button id="btn-sfx" class="btn-ghost" type="button">音: OFF</button>
+        <button id="btn-reset" class="btn-ghost" type="button">リセット</button>
+      </div>
+    </header>
+
+    <main class="grid">
+      <section class="card battle-card">
+        <div id="canvas-wrap" class="canvas-wrap">
+          <canvas id="game-canvas"></canvas>
+          <div id="wave-banner" class="banner">WAVE 1</div>
+          <div class="canvas-hint">クリック砲撃 ／ カーソル通過で素材回収</div>
+        </div>
+
+        <div class="status-strip" aria-label="戦況ステータス">
+          <div class="status-item">
+            <span class="status-label">基地</span>
+            <span id="st-base" class="status-val">威力 8 / 1.8発s</span>
+          </div>
+          <div class="status-item">
+            <span class="status-label">迎撃ドローン</span>
+            <span id="st-drone" class="status-val">0/0機 / 防空10 / HP45</span>
+          </div>
+          <div class="status-item">
+            <span class="status-label">敵機HP（現Wave）</span>
+            <span id="st-enemy" class="status-val">12 / 18 / 28 (ボス280)</span>
+          </div>
+          <div class="status-item">
+            <span class="status-label">敵弾</span>
+            <span id="st-ebullet" class="status-val">HP 25 (ボス50) / 威力9</span>
+          </div>
+        </div>
+
+        <div class="controls-row">
+          <button id="btn-beam" class="btn-primary" type="button">軌道レーザー発射</button>
+          <div class="bars-grid">
+            <div class="progress-wrap">
+              <div class="progress-head">
+                <span>防衛ライン</span>
+                <span id="ui-shield-text">残 1/1枚 (100/100)</span>
+              </div>
+              <div class="progress-bar"><div id="ui-shield-bar" class="progress-fill shield-fill"></div></div>
+            </div>
+            <div class="progress-wrap">
+              <div class="progress-head">
+                <span>残存艦隊</span>
+                <span id="ui-wave-count">0 / 0</span>
+              </div>
+              <div class="progress-bar"><div id="ui-wave-bar" class="progress-fill"></div></div>
+            </div>
+          </div>
+        </div>
+      </section>
+
+      <aside class="card side-card">
+        <div class="section-head">
+          <span class="section-title">艦隊アップグレード</span>
+          <div id="buy-mode-group" class="buy-mode-group" role="group" aria-label="一括強化倍率">
+            <button type="button" class="buy-mode-btn is-active" data-buy="1">+1</button>
+            <button type="button" class="buy-mode-btn" data-buy="10">+10</button>
+            <button type="button" class="buy-mode-btn" data-buy="100">+100</button>
+            <button type="button" class="buy-mode-btn" data-buy="max">MAX</button>
+          </div>
+        </div>
+
+        <div class="material-bar" aria-label="ドロップ素材">
+          <div class="mat-chip mat-alloy" title="すべての敵からドロップ">
+            <span class="mat-dot"></span>
+            <span class="mat-name">装甲片</span>
+            <strong id="ui-mat-alloy">0</strong>
+          </div>
+          <div class="mat-chip mat-quantum" title="中・上位敵＆ボスからドロップ">
+            <span class="mat-dot"></span>
+            <span class="mat-name">量子コア</span>
+            <strong id="ui-mat-quantum">0</strong>
+          </div>
+          <div class="mat-chip mat-plasma" title="指揮官・ボスからレアドロップ">
+            <span class="mat-dot"></span>
+            <span class="mat-name">プラズマ</span>
+            <strong id="ui-mat-plasma">0</strong>
+          </div>
+        </div>
+
+        <div id="category-tabs" class="category-tabs" role="tablist">
+          <button type="button" class="cat-tab is-active" data-cat="all">すべて</button>
+          <button type="button" class="cat-tab" data-cat="base">基地</button>
+          <button type="button" class="cat-tab" data-cat="drone">ドローン</button>
+          <button type="button" class="cat-tab" data-cat="defense">防衛ライン</button>
+          <button type="button" class="cat-tab" data-cat="other">その他</button>
+        </div>
+
+        <div id="upgrade-list" class="upgrades"></div>
+
+        <div class="prestige">
+          <div>
+            <div class="prestige-title">ワープ転生（Prestige）</div>
+            <div id="ui-prestige-desc" class="prestige-desc">Wave 5 到達で解放</div>
+          </div>
+          <button id="btn-prestige" class="btn-ghost btn-prestige" type="button" disabled>+0 DM</button>
+        </div>
+      </aside>
+    </main>
+  </div>
+
+  <!-- Combat Data Overlay Modal -->
+  <div id="stats-modal" class="modal-backdrop hidden" role="dialog" aria-modal="true" aria-label="戦況データ一覧">
+    <div class="modal-dialog">
+      <div class="modal-head">
+        <div>
+          <div class="modal-title">戦況データ一覧</div>
+          <div class="modal-sub">基地・迎撃ドローン・防衛ライン・敵艦隊の現在数値</div>
+        </div>
+        <button id="btn-close-stats" class="btn-ghost" type="button">閉じる (Esc)</button>
+      </div>
+      <div id="stats-modal-body" class="modal-grid"></div>
+    </div>
+  </div>
+
+  <!-- Codex (Encyclopedia) Modal -->
+  <div id="codex-modal" class="modal-backdrop hidden" role="dialog" aria-modal="true" aria-label="艦隊・敵図鑑">
+    <div class="modal-dialog">
+      <div class="modal-head">
+        <div>
+          <div class="modal-title">艦隊・敵図鑑</div>
+          <div class="modal-sub">確認済みの敵機・ドロップ素材・解放済みTierの記録（転生後も保持）</div>
+        </div>
+        <button id="btn-close-codex" class="btn-ghost" type="button">閉じる (Esc)</button>
+      </div>
+      <div id="codex-modal-body" class="codex-body"></div>
+    </div>
+  </div>
+
+  <!-- Offline Idle Rewards Modal -->
+  <div id="offline-modal" class="modal-backdrop hidden" role="dialog" aria-modal="true" aria-label="オフライン防衛レポート">
+    <div class="modal-dialog modal-compact">
+      <div class="modal-head">
+        <div>
+          <div class="modal-title">オフライン防衛レポート</div>
+          <div id="offline-sub" class="modal-sub">不在中の自動迎撃報酬を回収しました</div>
+        </div>
+      </div>
+      <div id="offline-body" class="data-card"></div>
+      <div class="modal-foot">
+        <button id="btn-close-offline" class="btn-primary" type="button">受け取って出撃</button>
+      </div>
+    </div>
+  </div>
+
+  <script type="module" src="/src/main.ts"></script>
+</body>
+</html>
