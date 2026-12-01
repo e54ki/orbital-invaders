@@ -1,3 +1,8 @@
+import {
+  ACHIEVEMENT_DEFS,
+  getAchievementMultipliers,
+  getCommanderRank
+} from './achievements';
 import { SoundEngine } from './audio';
 import {
   CANNON_MULTISHOT_CAP,
@@ -42,12 +47,16 @@ import {
   getEnemyBulletDamage,
   getEnemyBulletHp,
   getEnemyHp,
+  getEnemyHpScale,
   getEnemyReward,
+  getEnemyRewardScale,
   getFireRate,
   getGrandBossDirectDarkMatter,
   getHighestOwnedTier,
   getHomingStats,
   getLocalWave,
+  getManualLeftStats,
+  getManualRightStats,
   getMergeDiscountMultiplier,
   getMidBossOverclockSeconds,
   getMiniBossOverclockSeconds,
@@ -82,10 +91,12 @@ import {
 } from './sprites';
 import { createDefaultState, loadGameState, saveGameState } from './storage';
 import type {
+  AchievementDef,
   BossTier,
   Bullet,
   BuyMode,
   ClickRing,
+  CommandOrderKind,
   DefenseLayer,
   DroneUnit,
   DropItem,
@@ -96,6 +107,7 @@ import type {
   FloatText,
   FormationId,
   GameState,
+  HackMode,
   HomingMissile,
   HudSnapshot,
   InterceptBeam,
@@ -103,18 +115,22 @@ import type {
   MaterialId,
   MaterialInventory,
   MergeOption,
+  MeteorEntity,
   ModuleId,
   OfflineRewardReport,
   Particle,
   Point,
   ResearchId,
+  ResonanceZone,
   ShockwaveRing,
   Star,
+  SupplyEventKind,
   UpgradeId
 } from './types';
 import {
   buildWaveSpawn,
   createCarrierMinions,
+  createGoldenUfoConvoy,
   createSplitChildren,
   createSupplyUfo
 } from './waves';
@@ -153,10 +169,16 @@ export class OrbitalInvadersGame {
 
   private turretX = 450;
   private fireCooldown = 0;
-  private readonly manualFireCooldownMax = 0.85;
   private manualFireCooldown = 0;
-  private readonly snipeCooldownMax = 2.6;
   private snipeCooldown = 0;
+
+  private get manualFireCooldownMax(): number {
+    return getManualLeftStats(this.state.upgrades.manualCannon ?? 0).cooldown;
+  }
+
+  private get snipeCooldownMax(): number {
+    return getManualRightStats(this.state.upgrades.manualCannon ?? 0).cooldown;
+  }
   private pointerX = 450;
   private pointerY = 300;
   private pointerOnCanvas = false;
@@ -174,12 +196,33 @@ export class OrbitalInvadersGame {
   private beamCooldown = 0;
   private beamActive = 0;
   private beamX = 450;
+  private shieldRegenJamTimer = 0;
+  private commandOrderCooldown = 3.5;
   private waveBanner = 'S1 W1 — 標準陣形';
   private lastFormation: FormationId | null = null;
   private currentFormationName = '標準陣形';
 
   private ufoPendingTimer = -1;
   private overclockTimer = 0;
+
+  // Orbital Supply Events (Meteor Shower / Triple Golden UFO / Energy Resonance Zone)
+  private supplyEventTimer = 48 + Math.random() * 17;
+  private lastSupplyEvent: SupplyEventKind | null = null;
+  private meteors: MeteorEntity[] = [];
+  private meteorSpawnRemaining = 0;
+  private meteorSpawnTick = 0;
+  private resonanceZone: ResonanceZone | null = null;
+  private achCheckTick = 0;
+  private onAchievementUnlock?: (def: AchievementDef) => void;
+
+  // Touch long-press snipe state (tap = volley, hold 0.22s = instant snipe, drag = collect drops)
+  private touchHoldActive = false;
+  private touchHoldX = 0;
+  private touchHoldY = 0;
+  private touchHoldTimer = 0;
+  private touchHoldFiredSnipe = false;
+  private touchHoldDragged = false;
+  private readonly touchSnipeHoldSec = 0.22;
 
   private overlayKind: 'clear' | 'breach' | 'boss' | 'warp' | null = null;
   private overlayTitle = '';
@@ -206,7 +249,8 @@ export class OrbitalInvadersGame {
     canvas: HTMLCanvasElement,
     container: HTMLElement,
     onHudUpdate: (snapshot: HudSnapshot, state: GameState) => void,
-    onOfflineReward?: (report: OfflineRewardReport) => void
+    onOfflineReward?: (report: OfflineRewardReport) => void,
+    onAchievementUnlock?: (def: AchievementDef) => void
   ) {
     this.canvas = canvas;
     this.container = container;
@@ -217,8 +261,10 @@ export class OrbitalInvadersGame {
     this.ctx = ctx;
     this.onHudUpdate = onHudUpdate;
     this.onOfflineReward = onOfflineReward;
+    this.onAchievementUnlock = onAchievementUnlock;
 
     this.state = loadGameState();
+    this.checkAchievements(true);
     this.sound.enabled = this.state.sfx;
     this.sound.setBgmConfig(this.state.bgm, this.state.bgmVolume);
     this.processOfflineRewards();
@@ -245,6 +291,157 @@ export class OrbitalInvadersGame {
     return this.overclockTimer > 0 ? MID_BOSS_OVERCLOCK_MULT : 1;
   }
 
+  private getAchMults() {
+    return getAchievementMultipliers(this.state.achievements);
+  }
+
+  private checkAchievements(silent = false): void {
+    const owned = new Set(this.state.achievements);
+    let newlyUnlocked = 0;
+    for (const def of ACHIEVEMENT_DEFS) {
+      if (owned.has(def.id)) continue;
+      if (def.check(this.state)) {
+        this.state.achievements.push(def.id);
+        owned.add(def.id);
+        newlyUnlocked += 1;
+        if (!silent) {
+          this.sound.playAchievementFanfare();
+          this.onAchievementUnlock?.(def);
+        }
+      }
+    }
+    if (newlyUnlocked > 0) {
+      saveGameState(this.state);
+    }
+  }
+
+  private triggerSupplyEvent(): void {
+    const kinds: SupplyEventKind[] = ['meteor', 'goldUfo', 'resonance'];
+    const pool = this.lastSupplyEvent ? kinds.filter((k) => k !== this.lastSupplyEvent) : kinds;
+    const kind = pool[Math.floor(Math.random() * pool.length)];
+    this.lastSupplyEvent = kind;
+    this.state.achievementStats.totalSupplyEvents += 1;
+    this.supplyEventTimer = 95 + Math.random() * 30;
+    this.sound.playSupplyEvent();
+
+    const s = this.getUnitScale();
+    if (kind === 'meteor') {
+      this.meteorSpawnRemaining = 12;
+      this.meteorSpawnTick = 0.2;
+      this.pushFloatText({
+        x: this.width / 2,
+        y: this.height * 0.24,
+        text: '☄ 希少流星群 接近! (自動迎撃で素材シャワー)',
+        color: '#fde047',
+        life: 2.2
+      });
+    } else if (kind === 'goldUfo') {
+      const convoy = createGoldenUfoConvoy(this.state.wave, this.width, this.height, s);
+      for (const u of convoy) this.enemies.push(u);
+      this.pushFloatText({
+        x: this.width / 2,
+        y: this.height * 0.24,
+        text: '🛸 ゴールデン輸送船団 (3連UFO) 出現!',
+        color: '#facc15',
+        life: 2.2
+      });
+    } else {
+      const zw = Math.max(220, this.width * 0.36);
+      const zh = Math.max(160, this.height * 0.34);
+      this.resonanceZone = {
+        x: (this.width - zw) / 2,
+        y: Math.max(70, this.height * 0.16),
+        w: zw,
+        h: zh,
+        vx: (Math.random() < 0.5 ? 1 : -1) * 34 * s,
+        timer: 15,
+        duration: 15,
+        overclockAdded: 0
+      };
+      this.pushFloatText({
+        x: this.width / 2,
+        y: this.height * 0.24,
+        text: '⚡ エネルギー共振域 発生! (ゾーン内撃破 CR×2.5 & OC延長)',
+        color: '#67e8f9',
+        life: 2.3
+      });
+    }
+    this.saveDirty = true;
+  }
+
+  private spawnMeteor(): void {
+    const s = this.getUnitScale();
+    const fromLeft = Math.random() < 0.5;
+    const x = fromLeft ? -22 * s : this.width + 22 * s;
+    const y = Math.max(48, this.height * (0.1 + Math.random() * 0.24));
+    const vx = (fromLeft ? 1 : -1) * (88 + Math.random() * 44) * s;
+    const vy = (42 + Math.random() * 24) * s;
+    const hp = Math.max(1, Math.round(10 * getEnemyHpScale(this.state.wave)));
+    const reward = Math.max(1, Math.round(10 * getEnemyRewardScale(this.state.wave)));
+    this.meteors.push({
+      x,
+      y,
+      vx,
+      vy,
+      r: (12 + Math.random() * 4) * Math.min(1.3, s),
+      hp,
+      maxHp: hp,
+      reward,
+      rot: Math.random() * Math.PI * 2,
+      rotSpeed: (Math.random() - 0.5) * 4.5,
+      hitFlash: 0
+    });
+  }
+
+  private damageMeteor(index: number, dmg: number): void {
+    const m = this.meteors[index];
+    if (!m) return;
+    m.hp -= dmg;
+    m.hitFlash = 0.08;
+    if (m.hp > 0) return;
+
+    this.meteors.splice(index, 1);
+    this.state.achievementStats.totalMeteorsDestroyed += 1;
+    const ach = this.getAchMults();
+    const gain = Math.max(
+      1,
+      Math.round(
+        m.reward *
+          getCreditMultiplier(this.state.upgrades.creditAmp) *
+          getSectorCreditMultiplier(this.state.highestSectorCleared) *
+          this.getOverclockMult() *
+          ach.creditMult
+      )
+    );
+    this.state.credits += gain;
+    this.spawnParticles(m.x, m.y, '#fde047', 14);
+    this.pushFloatText({
+      x: m.x,
+      y: m.y - 8,
+      text: `+${formatNumber(gain)} CR`,
+      color: '#fde047',
+      life: 0.78
+    });
+    this.sound.playTone(460, 0.07, 'triangle', 0.045);
+
+    if (Math.random() < 0.55) {
+      const dropMult =
+        getSectorDropMultiplier(this.state.highestSectorCleared) *
+        getResearchDropBonus(this.state.research) *
+        ach.dropMult;
+      const qty = Math.max(1, Math.floor(dropMult + (Math.random() < dropMult % 1 ? 1 : 0)));
+      const r = Math.random();
+      const w = this.state.wave;
+      let mat: MaterialId = 'alloy';
+      if (r < 0.05) mat = w >= 10 ? 'starcore' : 'plasma';
+      else if (r < 0.16) mat = w >= 6 ? 'chrono' : 'quantum';
+      else if (r < 0.3) mat = w >= 5 ? 'plasma' : 'alloy';
+      else if (r < 0.55) mat = 'quantum';
+      this.spawnDrop(m.x, m.y, mat, qty);
+    }
+    this.saveDirty = true;
+  }
+
   private processOfflineRewards(): void {
     const now = Date.now();
     const lastSaved = this.state.lastSaved || now;
@@ -269,7 +466,9 @@ export class OrbitalInvadersGame {
     const creditsEarned = Math.max(1, Math.round(estimatedKills * avgReward));
 
     const dropMult =
-      getSectorDropMultiplier(this.state.highestSectorCleared) * getResearchDropBonus(this.state.research);
+      getSectorDropMultiplier(this.state.highestSectorCleared) *
+      getResearchDropBonus(this.state.research) *
+      this.getAchMults().dropMult;
     const alloy = Math.floor(estimatedKills * 0.045 * dropMult);
     const quantum = Math.floor(estimatedKills * 0.011 * dropMult);
     const plasma = Math.floor(estimatedKills * 0.004 * dropMult);
@@ -325,14 +524,28 @@ export class OrbitalInvadersGame {
     cancelAnimationFrame(this.rafId);
   }
 
-  public handleCanvasPointerMove(clientX: number, clientY: number): void {
+  public getStateSnapshot(): GameState {
+    saveGameState(this.state);
+    return this.state;
+  }
+
+  public handleCanvasPointerMove(clientX: number, clientY: number, isTouch = false): void {
     const rect = this.canvas.getBoundingClientRect();
+    if (rect.width <= 0 || rect.height <= 0) return;
     const x = ((clientX - rect.left) / rect.width) * this.width;
     const y = ((clientY - rect.top) / rect.height) * this.height;
     this.pointerX = x;
     this.pointerY = y;
     this.pointerOnCanvas = true;
-    const grabRadius = 56 * this.getUnitScale();
+    const s = this.getUnitScale();
+    const grabRadius = (isTouch ? 76 : 56) * s;
+
+    if (isTouch && this.touchHoldActive) {
+      if (Math.hypot(x - this.touchHoldX, y - this.touchHoldY) > 18 * s) {
+        this.touchHoldDragged = true;
+        this.touchHoldActive = false;
+      }
+    }
 
     for (const drop of this.drops) {
       if (!drop.magnetized && Math.hypot(drop.x - x, drop.y - y) < grabRadius) {
@@ -343,6 +556,45 @@ export class OrbitalInvadersGame {
 
   public handleCanvasPointerLeave(): void {
     this.pointerOnCanvas = false;
+    this.touchHoldActive = false;
+  }
+
+  public handleCanvasTouchStart(clientX: number, clientY: number): void {
+    const rect = this.canvas.getBoundingClientRect();
+    if (rect.width <= 0 || rect.height <= 0) return;
+    const x = ((clientX - rect.left) / rect.width) * this.width;
+    const y = ((clientY - rect.top) / rect.height) * this.height;
+    this.pointerX = x;
+    this.pointerY = y;
+    this.pointerOnCanvas = true;
+    this.touchHoldActive = true;
+    this.touchHoldX = x;
+    this.touchHoldY = y;
+    this.touchHoldTimer = 0;
+    this.touchHoldFiredSnipe = false;
+    this.touchHoldDragged = false;
+
+    const grabRadius = 96 * this.getUnitScale();
+    for (const drop of this.drops) {
+      if (Math.hypot(drop.x - x, drop.y - y) < grabRadius) {
+        drop.magnetized = true;
+      }
+    }
+  }
+
+  public handleCanvasTouchEnd(): void {
+    const shouldFireTap = !this.touchHoldFiredSnipe && !this.touchHoldDragged;
+    const tx = this.touchHoldX;
+    const ty = this.touchHoldY;
+    this.touchHoldActive = false;
+    this.pointerOnCanvas = false;
+
+    if (shouldFireTap && this.transitionKind === null && this.manualFireCooldown <= 0) {
+      this.clickRings.push({ x: tx, y: ty, life: 0.38, maxLife: 0.38, color: '#facc15' });
+      this.spawnParticles(tx, ty, '#fde047', 8);
+      this.firePlayerVolley({ x: tx, y: ty });
+      this.manualFireCooldown = this.manualFireCooldownMax;
+    }
   }
 
   public handleCanvasClick(clientX: number, clientY: number, button = 0): void {
@@ -377,8 +629,9 @@ export class OrbitalInvadersGame {
     }
   }
 
-  private fireInstantSnipe(targetPt: Point): void {
+  private fireInstantSnipe(targetPt: Point, isTouch = false): void {
     const s = this.getUnitScale();
+    const touchPad = isTouch ? 1.35 : 1;
     const originX = this.turretX;
     const originY = this.height - 40;
     const baseDmg =
@@ -387,10 +640,13 @@ export class OrbitalInvadersGame {
         this.state.totalDarkMatter,
         this.state.highestSectorCleared,
         this.state.cannonTier
-      ) * this.getOverclockMult();
+      ) *
+      this.getOverclockMult() *
+      this.getAchMults().powerMult;
     const critChance = getCritChance(this.state.research);
     const isCrit = critChance > 0 && Math.random() < critChance;
-    const dmg = baseDmg * 1.4 * (isCrit ? 2.5 : 1);
+    const rightMult = getManualRightStats(this.state.upgrades.manualCannon ?? 0).dmgMult;
+    const dmg = baseDmg * rightMult * (isCrit ? 2.5 : 1);
 
     let impactX = targetPt.x;
     let impactY = targetPt.y;
@@ -398,7 +654,7 @@ export class OrbitalInvadersGame {
 
     // 1) Check enemy bullets near cursor first (precision point-defense snipe!)
     let bestBulletIdx = -1;
-    let bestBulletDist = 28 * s;
+    let bestBulletDist = 28 * s * touchPad;
     for (let i = 0; i < this.enemyBullets.length; i++) {
       const eb = this.enemyBullets[i];
       const d = Math.hypot(eb.x - targetPt.x, eb.y - targetPt.y) - eb.r;
@@ -415,11 +671,26 @@ export class OrbitalInvadersGame {
       this.damageEnemyBullet(bestBulletIdx, dmg * 1.35, '#fde047', '即撃墜!');
     }
 
+    // 1.5) Check supply meteor near cursor
+    if (!hit && this.meteors.length > 0) {
+      for (let mi = this.meteors.length - 1; mi >= 0; mi--) {
+        const m = this.meteors[mi];
+        if (Math.hypot(targetPt.x - m.x, targetPt.y - m.y) <= m.r + 18 * s * touchPad) {
+          impactX = m.x;
+          impactY = m.y;
+          hit = true;
+          this.spawnParticles(impactX, impactY, '#fbbf24', isCrit ? 16 : 11);
+          this.damageMeteor(mi, dmg);
+          break;
+        }
+      }
+    }
+
     // 2) Otherwise check enemy hit near cursor (generous hit margin for crisp feel)
     if (!hit) {
       let bestEnemyIdx = -1;
       let bestEnemyDist = Infinity;
-      const pad = 14 * s;
+      const pad = 14 * s * touchPad;
       for (let i = 0; i < this.enemies.length; i++) {
         const e = this.enemies[i];
         if (
@@ -513,7 +784,8 @@ export class OrbitalInvadersGame {
         this.state.cannonTier
       ) *
       11 *
-      this.getOverclockMult();
+      this.getOverclockMult() *
+      this.getAchMults().powerMult;
     const halfWidth = 44 * this.getUnitScale();
 
     let vaporized = 0;
@@ -525,6 +797,10 @@ export class OrbitalInvadersGame {
       }
     }
     if (vaporized > 0) {
+      this.state.achievementStats.maxBeamVaporized = Math.max(
+        this.state.achievementStats.maxBeamVaporized,
+        vaporized
+      );
       this.pushFloatText({
         x: this.beamX,
         y: this.height * 0.56,
@@ -532,6 +808,12 @@ export class OrbitalInvadersGame {
         color: '#7dd3fc',
         life: 0.95
       });
+    }
+
+    for (let i = this.meteors.length - 1; i >= 0; i--) {
+      if (Math.abs(this.meteors[i].x - this.beamX) < this.meteors[i].r + halfWidth) {
+        this.damageMeteor(i, beamDmg);
+      }
     }
 
     for (let i = this.enemies.length - 1; i >= 0; i--) {
@@ -830,9 +1112,11 @@ export class OrbitalInvadersGame {
   }
 
   public prestige(): void {
-    const gain = getPendingDarkMatter(this.state.wave, this.state.research);
+    const rawPending = getPendingDarkMatter(Math.max(this.state.wave, this.state.frontierWave), this.state.research);
+    const gain = rawPending > 0 ? Math.max(1, Math.round(rawPending * this.getAchMults().dmMult)) : 0;
     if (gain <= 0) return;
 
+    this.state.achievementStats.totalPrestiges += 1;
     this.state.darkMatter += gain;
     this.state.totalDarkMatter += gain;
     this.state.credits = getStartCredits(this.state.research);
@@ -867,6 +1151,12 @@ export class OrbitalInvadersGame {
     this.rebuildDroneUnits();
     this.bullets = [];
     this.enemyBullets = [];
+    this.meteors = [];
+    this.meteorSpawnRemaining = 0;
+    this.resonanceZone = null;
+    this.shieldRegenJamTimer = 0;
+    this.commandOrderCooldown = 3.5;
+    this.releaseHackedDrones();
     this.drops = [];
     this.interceptBeams = [];
     this.homingMissiles = [];
@@ -1011,6 +1301,12 @@ export class OrbitalInvadersGame {
     this.rebuildDroneUnits();
     this.bullets = [];
     this.enemyBullets = [];
+    this.meteors = [];
+    this.meteorSpawnRemaining = 0;
+    this.resonanceZone = null;
+    this.shieldRegenJamTimer = 0;
+    this.commandOrderCooldown = 3.5;
+    this.releaseHackedDrones();
     this.drops = [];
     this.interceptBeams = [];
     this.homingMissiles = [];
@@ -1119,11 +1415,12 @@ export class OrbitalInvadersGame {
 
     const cleared = this.state.highestSectorCleared;
     const tdm = this.state.totalDarkMatter;
+    const defMult = this.getAchMults().defenseMult;
     const next: DroneUnit[] = [];
     for (let i = this.state.droneTiers.length - 1; i >= 0; i--) {
       const tier = i + 1;
       const count = this.state.droneTiers[i] ?? 0;
-      const maxHp = getDroneMaxHp(this.state.upgrades.droneArmor, tier, cleared, tdm);
+      const maxHp = Math.round(getDroneMaxHp(this.state.upgrades.droneArmor, tier, cleared, tdm) * defMult);
       const existing = prevByTier.get(tier) ?? [];
       for (let k = 0; k < count; k++) {
         const reused = existing[k];
@@ -1160,11 +1457,12 @@ export class OrbitalInvadersGame {
 
     const cleared = this.state.highestSectorCleared;
     const tdm = this.state.totalDarkMatter;
+    const defMult = this.getAchMults().defenseMult;
     const next: DefenseLayer[] = [];
     for (let i = this.state.shieldTiers.length - 1; i >= 0; i--) {
       const tier = i + 1;
       const count = this.state.shieldTiers[i] ?? 0;
-      const maxHp = getShieldMaxHp(this.state.upgrades.shield, tier, cleared, tdm);
+      const maxHp = Math.round(getShieldMaxHp(this.state.upgrades.shield, tier, cleared, tdm) * defMult);
       const existing = prevByTier.get(tier) ?? [];
       for (let k = 0; k < count; k++) {
         const reused = existing[k];
@@ -1183,7 +1481,7 @@ export class OrbitalInvadersGame {
     }
 
     if (next.length === 0) {
-      const maxHp = getShieldMaxHp(this.state.upgrades.shield, 1, cleared, tdm);
+      const maxHp = Math.round(getShieldMaxHp(this.state.upgrades.shield, 1, cleared, tdm) * defMult);
       next.push({ tier: 1, hp: maxHp, maxHp, flash: 0 });
     }
     this.layers = next;
@@ -1350,6 +1648,7 @@ export class OrbitalInvadersGame {
     this.totalWaveEnemies = this.enemies.filter((e) => !e.isBonus).length;
     this.waveDefeatedCount = 0;
     this.ufoPendingTimer = res.shouldSpawnUfo ? 2.4 + Math.random() * 2.8 : -1;
+    this.commandOrderCooldown = 3.2 + Math.random() * 1.4;
 
     if (res.anomalyKind) {
       const label =
@@ -1388,7 +1687,9 @@ export class OrbitalInvadersGame {
 
   private maybeDropMaterials(enemy: Enemy): void {
     const dropMult =
-      getSectorDropMultiplier(this.state.highestSectorCleared) * getResearchDropBonus(this.state.research);
+      getSectorDropMultiplier(this.state.highestSectorCleared) *
+      getResearchDropBonus(this.state.research) *
+      this.getAchMults().dropMult;
     const tb = Math.max(1, Math.floor(this.state.wave / 10));
 
     if (enemy.bossTier === 'grand') {
@@ -1455,6 +1756,14 @@ export class OrbitalInvadersGame {
       return;
     }
 
+    if (enemy.type === 'hacker') {
+      if (this.state.wave >= 12 && roll < 0.006) this.spawnDrop(enemy.x, enemy.y, 'starcore', qty);
+      else if (roll < 0.031) this.spawnDrop(enemy.x, enemy.y, 'plasma', qty);
+      else if (roll < 0.081) this.spawnDrop(enemy.x, enemy.y, 'chrono', qty);
+      else if (roll < 0.151) this.spawnDrop(enemy.x, enemy.y, 'quantum', qty);
+      return;
+    }
+
     if (enemy.type === 'interceptor') {
       if (roll < 0.045) this.spawnDrop(enemy.x, enemy.y, 'chrono', qty);
       else if (roll < 0.12) this.spawnDrop(enemy.x, enemy.y, 'quantum', qty);
@@ -1511,15 +1820,76 @@ export class OrbitalInvadersGame {
     this.saveDirty = true;
   }
 
+  private releaseHackedDrones(hacker?: Enemy, rescued = false): void {
+    for (const drone of this.drones) {
+      if (!drone.hackedBy) continue;
+      if (hacker && drone.hackedBy !== hacker) continue;
+      drone.hackedBy = null;
+      drone.hackMode = undefined;
+      drone.hackFireTimer = undefined;
+      if (rescued) {
+        this.state.achievementStats.totalRescues += 1;
+        drone.boostTimer = 3.0;
+        this.spawnParticles(drone.x, drone.y, '#38bdf8', 14);
+        this.pushFloatText({
+          x: drone.x,
+          y: drone.y - 12,
+          text: 'DRONE RESCUED! (+3s BOOST)',
+          color: '#7dd3fc',
+          life: 1.25
+        });
+        this.sound.playTone(840, 0.1, 'sine', 0.06);
+      }
+    }
+    if (hacker) {
+      hacker.hackHoldTimer = undefined;
+      hacker.hackMode = undefined;
+      hacker.hackCastTimer = undefined;
+      hacker.hackTargetDroneIdx = undefined;
+    }
+  }
+
+  private clearCommanderOrder(source: Enemy): void {
+    let clearedCount = 0;
+    for (const e of this.enemies) {
+      if (e.commandSource === source && e.commandBuff) {
+        e.commandBuff = undefined;
+        e.commandBuffTimer = undefined;
+        e.commandSource = null;
+        // Brief flinch/delay on affected units when command collapses!
+        e.fireTimer += 0.7;
+        this.spawnParticles(e.x, e.y, '#c084fc', 6);
+        clearedCount += 1;
+      }
+    }
+    if (clearedCount > 0) {
+      this.pushFloatText({
+        x: source.x,
+        y: source.y - source.h * 0.55,
+        text: `COMMAND LOST! (${clearedCount}体バフ解除)`,
+        color: '#e9d5ff',
+        life: 1.35
+      });
+    }
+  }
+
   private getTargetEnemy(fromX: number): Enemy | null {
     if (this.enemies.length === 0) return null;
     const frontIdx = this.getFrontActiveLayerIndex();
     const frontY = this.getLayerY(Math.max(0, frontIdx));
     const dangerY = frontY - 125 * this.getUnitScale();
 
+    // Prioritize Hijacker currently holding a friendly drone so idle flagship rescues it!
+    const activeHijacker = this.enemies.find(
+      (e) => e.type === 'hacker' && this.drones.some((d) => d.hackedBy === e)
+    );
+    const hasUrgentThreat = this.enemies.some((e) => !e.isBonus && e.y >= dangerY);
+    if (activeHijacker && !hasUrgentThreat) {
+      return activeHijacker;
+    }
+
     // Prioritize bonus Supply UFO automatically if front line is safe so idle players enjoy UFO bounties!
     const ufo = this.enemies.find((e) => e.isBonus);
-    const hasUrgentThreat = this.enemies.some((e) => !e.isBonus && e.y >= dangerY);
     if (ufo && !hasUrgentThreat) {
       return ufo;
     }
@@ -1770,10 +2140,13 @@ export class OrbitalInvadersGame {
         this.state.totalDarkMatter,
         this.state.highestSectorCleared,
         cannonTier
-      ) * this.getOverclockMult();
+      ) *
+      this.getOverclockMult() *
+      this.getAchMults().powerMult;
     const critChance = getCritChance(this.state.research);
     const isCrit = critChance > 0 && Math.random() < critChance;
-    const dmg = baseDmg * (isManual ? 1.6 : 1) * (isCrit ? 2.5 : 1);
+    const leftMult = getManualLeftStats(this.state.upgrades.manualCannon ?? 0).dmgMult;
+    const dmg = baseDmg * (isManual ? leftMult : 1) * (isCrit ? 2.5 : 1);
     const spread = shots === 1 ? 0 : 0.145;
     const volleyId = this.nextVolleyId++;
     const originY = this.height - 40;
@@ -1783,8 +2156,13 @@ export class OrbitalInvadersGame {
       const ty = Math.min(originY - 12, manualTarget.y);
       baseAngle = Math.atan2(ty - originY, manualTarget.x - this.turretX);
     } else {
-      const target = this.getTargetEnemy(this.turretX);
-      if (target) baseAngle = Math.atan2(target.y - originY, target.x - this.turretX);
+      if (this.meteors.length > 0 && Math.random() < 0.34) {
+        const m = this.meteors[Math.floor(Math.random() * this.meteors.length)];
+        baseAngle = Math.atan2(m.y - originY, m.x - this.turretX);
+      } else {
+        const target = this.getTargetEnemy(this.turretX);
+        if (target) baseAngle = Math.atan2(target.y - originY, target.x - this.turretX);
+      }
     }
 
     const s = this.getUnitScale();
@@ -2169,9 +2547,13 @@ export class OrbitalInvadersGame {
       }
     }
 
-    // Sniper: start 1.35s high-tension telegraph lock before firing!
+    // Sniper: 100% prioritizes locking onto an active friendly drone (or defense line if no drones alive)
     if (enemy.type === 'sniper') {
-      const target = this.getAimTarget();
+      const aliveDrones = this.drones.filter((d) => d.respawnTimer <= 0 && !d.hackedBy);
+      const target =
+        aliveDrones.length > 0
+          ? aliveDrones[Math.floor(Math.random() * aliveDrones.length)]
+          : { x: this.turretX, y: this.getLayerY(Math.max(0, this.getFrontActiveLayerIndex())) };
       enemy.aimTimer = 1.35;
       enemy.aimDuration = 1.35;
       enemy.aimTargetX = target.x;
@@ -2207,6 +2589,7 @@ export class OrbitalInvadersGame {
       return;
     }
 
+    const atkBuffMult = enemy.commandBuff === 'atk' ? 1.2 : 1;
     if ((enemy.type === 'striker' && w >= 2) || (enemy.type === 'commander' && Math.random() < 0.45)) {
       const target = this.getAimTarget();
       const ang = Math.atan2(target.y - enemy.y, target.x - enemy.x);
@@ -2217,7 +2600,7 @@ export class OrbitalInvadersGame {
         vx: Math.cos(ang) * baseSpeed * 1.18,
         vy: Math.sin(ang) * baseSpeed * 1.18,
         hp: normalHp * 1.25,
-        dmg: normalDmg * 1.15,
+        dmg: normalDmg * 1.15 * atkBuffMult,
         color: '#38bdf8',
         r: 4.9 * Math.min(1.25, s),
         isBoss: false
@@ -2242,7 +2625,7 @@ export class OrbitalInvadersGame {
       vx: (Math.random() - 0.5) * 24,
       vy: baseSpeed,
       hp: normalHp * (enemy.isSplitChild ? 0.75 : 1),
-      dmg: normalDmg * dmgMult,
+      dmg: normalDmg * dmgMult * atkBuffMult,
       color: enemy.type === 'commander' ? '#e879f9' : enemy.type === 'aegis' ? '#60a5fa' : '#f87171',
       r: (enemy.isSplitChild ? 3.8 : 4.7) * Math.min(1.25, s),
       isBoss: false
@@ -2277,21 +2660,21 @@ export class OrbitalInvadersGame {
       return;
     }
 
-    // Sniper shot (high-velocity, high-impact railgun lance!)
+    // Sniper shot (hyper-velocity anti-drone railgun lance!)
     const normalHp = getEnemyBulletHp(w, false);
     const normalDmg = getEnemyBulletDamage(w, false);
     this.pushEnemyBullet({
       kind: 'sniper',
       x: enemy.x,
       y: enemy.y + enemy.h * 0.46,
-      vx: Math.cos(ang) * baseSpeed * 1.75,
-      vy: Math.sin(ang) * baseSpeed * 1.75,
+      vx: Math.cos(ang) * baseSpeed * 2.65,
+      vy: Math.sin(ang) * baseSpeed * 2.65,
       hp: normalHp * 1.45,
-      dmg: normalDmg * 2.2,
+      dmg: normalDmg * 2.2 * (enemy.commandBuff === 'atk' ? 1.2 : 1),
       color: '#f43f5e',
       r: 6.2 * Math.min(1.3, s),
       isBoss: false,
-      priorityBonus: 58
+      priorityBonus: 62
     });
     this.spawnParticles(enemy.x, enemy.y + enemy.h * 0.46, '#fb7185', 10);
     this.addShake(3.5, 0.14);
@@ -2470,6 +2853,12 @@ export class OrbitalInvadersGame {
 
     this.bullets = [];
     this.enemyBullets = [];
+    this.meteors = [];
+    this.meteorSpawnRemaining = 0;
+    this.resonanceZone = null;
+    this.shieldRegenJamTimer = 0;
+    this.commandOrderCooldown = 3.5;
+    this.releaseHackedDrones();
     this.ufoPendingTimer = -1;
     this.pendingBossWave = null;
     for (const d of this.drops) d.magnetized = true;
@@ -2620,6 +3009,12 @@ export class OrbitalInvadersGame {
 
     if (enemy.type === 'aegis') {
       finalDmg *= 0.8; // Front shield reduces incoming damage by 20%
+    } else if (
+      enemy.type === 'hacker' &&
+      enemy.hackMode === 'armor' &&
+      this.drones.some((d) => d.hackedBy === enemy)
+    ) {
+      finalDmg *= 0.7; // Armor Siphon hack (-30% incoming dmg while holding drone)
     } else if (enemy.type === 'miniBossCarrier') {
       const hasEscorts = this.enemies.some((e) => e !== enemy && !e.isBonus);
       if (hasEscorts) {
@@ -2627,6 +3022,11 @@ export class OrbitalInvadersGame {
       }
     } else if (enemy.type === 'midBoss' && (enemy.shieldTimer ?? 0) > 0) {
       finalDmg *= 0.55; // Periodic Fortress Phase Shield (-45% dmg)
+    }
+
+    // Commander DEF Tactical Order (-18% incoming dmg, hard-capped at 40% total reduction for non-bosses)
+    if (!enemy.bossTier && enemy.commandBuff === 'def') {
+      finalDmg = Math.max(dmg * 0.6, finalDmg * 0.82);
     }
 
     enemy.hp -= finalDmg;
@@ -2677,15 +3077,39 @@ export class OrbitalInvadersGame {
       return false;
     }
 
+    const inResonance =
+      this.resonanceZone !== null &&
+      enemy.x >= this.resonanceZone.x &&
+      enemy.x <= this.resonanceZone.x + this.resonanceZone.w &&
+      enemy.y >= this.resonanceZone.y &&
+      enemy.y <= this.resonanceZone.y + this.resonanceZone.h;
+    const ach = this.getAchMults();
+    const resCrMult = inResonance ? 2.5 : 1;
     const gain = Math.max(
       1,
       Math.round(
         enemy.reward *
           getCreditMultiplier(this.state.upgrades.creditAmp) *
           getSectorCreditMultiplier(this.state.highestSectorCleared) *
-          this.getOverclockMult()
+          this.getOverclockMult() *
+          ach.creditMult *
+          resCrMult
       )
     );
+    if (inResonance && this.resonanceZone && this.resonanceZone.overclockAdded < 12) {
+      const addSec = Math.min(0.6, 12 - this.resonanceZone.overclockAdded);
+      this.resonanceZone.overclockAdded += addSec;
+      this.overclockTimer += addSec;
+      if (Math.random() < 0.45) {
+        this.pushFloatText({
+          x: enemy.x,
+          y: enemy.y - 22,
+          text: 'RESONANCE ×2.5!',
+          color: '#67e8f9',
+          life: 0.72
+        });
+      }
+    }
     this.state.credits += gain;
     const otherCloneAlive =
       enemy.anomalyKind === 'clone' &&
@@ -2713,7 +3137,10 @@ export class OrbitalInvadersGame {
       this.addShake(15, 0.65);
       // Direct Dark Matter bounty!
       const sector = getSectorFromWave(this.state.wave);
-      const dmBounty = getGrandBossDirectDarkMatter(sector, this.state.research);
+      const dmBounty = Math.max(
+        1,
+        Math.round(getGrandBossDirectDarkMatter(sector, this.state.research) * this.getAchMults().dmMult)
+      );
       this.state.darkMatter += dmBounty;
       this.state.totalDarkMatter += dmBounty;
       this.pushFloatText({
@@ -2809,6 +3236,12 @@ export class OrbitalInvadersGame {
     const enemy = this.enemies[index];
     this.enemies.splice(index, 1);
 
+    if (enemy.type === 'hacker') {
+      this.releaseHackedDrones(enemy, true);
+    } else if (enemy.type === 'commander') {
+      this.clearCommanderOrder(enemy);
+    }
+
     if (!enemy.isBonus) {
       this.waveDefeatedCount += 1;
     }
@@ -2848,15 +3281,26 @@ export class OrbitalInvadersGame {
       this.animFrame = this.animFrame === 0 ? 1 : 0;
     }
 
-    // Regenerate outermost active defense layer
+    this.achCheckTick += dt;
+    if (this.achCheckTick >= 1.0) {
+      this.achCheckTick = 0;
+      this.checkAchievements(false);
+    }
+
+    // Regenerate outermost active defense layer (paused if jammed by Sniper shot)
+    if (this.shieldRegenJamTimer > 0) {
+      this.shieldRegenJamTimer = Math.max(0, this.shieldRegenJamTimer - dt);
+    }
     const tdm = this.state.totalDarkMatter;
+    const achDefMult = this.getAchMults().defenseMult;
     const frontIdx = this.getFrontActiveLayerIndex();
-    if (frontIdx >= 0) {
+    if (frontIdx >= 0 && this.shieldRegenJamTimer <= 0) {
       const frontLayer = this.layers[frontIdx];
       if (frontLayer.hp < frontLayer.maxHp) {
         frontLayer.hp = Math.min(
           frontLayer.maxHp,
-          frontLayer.hp + getShieldRegenPerSec(this.state.upgrades.shield, frontLayer.tier, cleared, tdm) * dt
+          frontLayer.hp +
+            getShieldRegenPerSec(this.state.upgrades.shield, frontLayer.tier, cleared, tdm) * achDefMult * dt
         );
       }
     }
@@ -3156,6 +3600,23 @@ export class OrbitalInvadersGame {
       return;
     }
 
+    // Touch long-press instant snipe trigger
+    if (this.touchHoldActive && this.transitionKind === null) {
+      this.touchHoldTimer += dt;
+      if (this.touchHoldTimer >= this.touchSnipeHoldSec) {
+        this.touchHoldActive = false;
+        this.touchHoldFiredSnipe = true;
+        if (this.snipeCooldown <= 0) {
+          const sx = this.touchHoldX;
+          const sy = this.touchHoldY;
+          this.clickRings.push({ x: sx, y: sy, life: 0.42, maxLife: 0.42, color: '#22d3ee' });
+          this.spawnParticles(sx, sy, '#67e8f9', 8);
+          this.fireInstantSnipe({ x: sx, y: sy }, true);
+          this.snipeCooldown = this.snipeCooldownMax;
+        }
+      }
+    }
+
     // Delayed Supply UFO appearance during normal waves
     if (this.ufoPendingTimer > 0 && this.pendingBossWave === null) {
       this.ufoPendingTimer -= dt;
@@ -3170,6 +3631,57 @@ export class OrbitalInvadersGame {
           color: '#fde047',
           life: 1.3
         });
+      }
+    }
+
+    // Orbital Supply Events (W4+ normal waves, time-based 95-125s interval)
+    if (
+      this.state.wave >= 4 &&
+      !isBossActive &&
+      this.pendingBossWave === null &&
+      this.meteorSpawnRemaining <= 0 &&
+      this.meteors.length === 0 &&
+      !this.resonanceZone
+    ) {
+      this.supplyEventTimer -= dt;
+      if (this.supplyEventTimer <= 0 && this.enemies.some((e) => !e.isBonus)) {
+        this.triggerSupplyEvent();
+      }
+    }
+
+    if (this.meteorSpawnRemaining > 0) {
+      this.meteorSpawnTick -= dt;
+      if (this.meteorSpawnTick <= 0) {
+        this.spawnMeteor();
+        this.meteorSpawnRemaining -= 1;
+        this.meteorSpawnTick = 1.05;
+      }
+    }
+
+    for (let mi = this.meteors.length - 1; mi >= 0; mi--) {
+      const m = this.meteors[mi];
+      m.x += m.vx * dt;
+      m.y += m.vy * dt;
+      m.rot += m.rotSpeed * dt;
+      if (m.hitFlash > 0) m.hitFlash = Math.max(0, m.hitFlash - dt);
+      if (m.x < -50 || m.x > this.width + 50 || m.y > this.height - 60) {
+        this.meteors.splice(mi, 1);
+      }
+    }
+
+    if (this.resonanceZone) {
+      const rz = this.resonanceZone;
+      rz.timer -= dt;
+      rz.x += rz.vx * dt;
+      if (rz.x < 18) {
+        rz.x = 18;
+        rz.vx = Math.abs(rz.vx);
+      } else if (rz.x + rz.w > this.width - 18) {
+        rz.x = this.width - 18 - rz.w;
+        rz.vx = -Math.abs(rz.vx);
+      }
+      if (rz.timer <= 0) {
+        this.resonanceZone = null;
       }
     }
 
@@ -3213,12 +3725,52 @@ export class OrbitalInvadersGame {
     const now = performance.now() / 1000;
     for (let i = 0; i < this.drones.length; i++) {
       const drone = this.drones[i];
-      const pos = this.getDronePosition(i, this.drones.length, now);
-      drone.x = pos.x;
-      drone.y = pos.y;
       drone.maxHp = getDroneMaxHp(this.state.upgrades.droneArmor, drone.tier, cleared, tdm);
 
       if (drone.hitFlash > 0) drone.hitFlash = Math.max(0, drone.hitFlash - dt);
+      if (drone.boostTimer && drone.boostTimer > 0) {
+        drone.boostTimer = Math.max(0, drone.boostTimer - dt);
+      }
+
+      // If abducted/hacked by a Hijacker enemy: pull beneath hacker and fire corrupted red shots at defense line!
+      if (drone.hackedBy) {
+        const hacker = drone.hackedBy;
+        if (!this.enemies.includes(hacker) || hacker.hp <= 0) {
+          this.releaseHackedDrones(hacker, true);
+        } else {
+          const holdX = hacker.x;
+          const holdY = hacker.y + hacker.h * 0.55 + 16 * s;
+          drone.x += (holdX - drone.x) * Math.min(1, dt * 8.5);
+          drone.y += (holdY - drone.y) * Math.min(1, dt * 8.5);
+
+          drone.hackFireTimer = (drone.hackFireTimer ?? 1.2) - dt;
+          if (drone.hackFireTimer <= 0) {
+            const isSpeed = drone.hackMode === 'speed';
+            const isPower = drone.hackMode === 'power';
+            const spd = (175 + Math.min(110, this.state.wave * 4.5)) * s * (isSpeed ? 1.45 : 1.05);
+            const normalHp = getEnemyBulletHp(this.state.wave, false);
+            const normalDmg = getEnemyBulletDamage(this.state.wave, false);
+            this.pushEnemyBullet({
+              kind: 'aimed',
+              x: drone.x,
+              y: drone.y + 8 * s,
+              vx: (Math.random() - 0.5) * 26,
+              vy: spd,
+              hp: normalHp * (isPower ? 1.25 : 0.95),
+              dmg: normalDmg * (isPower ? 1.55 : 1.12),
+              color: isPower ? '#fb923c' : isSpeed ? '#22d3ee' : '#e879f9',
+              r: (isPower ? 5.2 : 4.4) * Math.min(1.25, s),
+              isBoss: false
+            });
+            drone.hackFireTimer = isSpeed ? 1.35 : 2.1;
+          }
+          continue;
+        }
+      }
+
+      const pos = this.getDronePosition(i, this.drones.length, now);
+      drone.x = pos.x;
+      drone.y = pos.y;
 
       if (drone.respawnTimer > 0) {
         drone.respawnTimer = Math.max(0, drone.respawnTimer - dt);
@@ -3241,7 +3793,8 @@ export class OrbitalInvadersGame {
         drone.hp = Math.min(drone.maxHp, drone.hp + drone.maxHp * 0.03 * dt);
       }
 
-      drone.fireTimer -= dt;
+      const boostMult = (drone.boostTimer ?? 0) > 0 ? 1.5 : 1;
+      drone.fireTimer -= dt * boostMult;
       if (drone.fireTimer <= 0 && (this.enemyBullets.length > 0 || this.enemies.length > 0)) {
         const prioIdx = this.getPriorityEnemyBulletIndex();
         if (prioIdx >= 0) {
@@ -3293,8 +3846,56 @@ export class OrbitalInvadersGame {
     const formationSpeedMult =
       this.lastFormation === 'swarm' ? 1.35 : this.lastFormation === 'vspear' ? 1.25 : 1;
     const formationDropMult = this.lastFormation === 'vspear' ? 1.45 : 1;
-    const commanderCount = nonBonusEnemies.filter((e) => e.type === 'commander').length;
-    const commanderHaste = 1 + Math.min(2, commanderCount) * 0.18;
+    // Commander Tactical Order (shared 8.5s cooldown across squad, W3+ only, non-stacking)
+    const commanders = nonBonusEnemies.filter((e) => e.type === 'commander');
+    if (this.state.wave >= 3 && commanders.length > 0) {
+      this.commandOrderCooldown -= dt;
+      if (this.commandOrderCooldown <= 0) {
+        const issuer = commanders[Math.floor(Math.random() * commanders.length)];
+        const candidates = nonBonusEnemies
+          .filter((e) => !e.bossTier && e.type !== 'commander')
+          .sort(
+            (a, b) =>
+              Math.hypot(a.x - issuer.x, a.y - issuer.y) - Math.hypot(b.x - issuer.x, b.y - issuer.y)
+          )
+          .slice(0, 6);
+        if (candidates.length > 0) {
+          const kinds: readonly CommandOrderKind[] = ['atk', 'def', 'spd'];
+          const kind = kinds[Math.floor(Math.random() * kinds.length)];
+          for (const ally of candidates) {
+            ally.commandBuff = kind;
+            ally.commandBuffTimer = 5.0;
+            ally.commandSource = issuer;
+          }
+          const pulseColor = kind === 'atk' ? '#e879f9' : kind === 'def' ? '#818cf8' : '#fbbf24';
+          const orderLabel =
+            kind === 'atk' ? 'ATK ORDER! (火力+20%)' : kind === 'def' ? 'DEF ORDER! (装甲強化)' : 'SPD ORDER! (突撃加速)';
+          if (this.shockwaves.length >= 14) this.shockwaves.shift();
+          this.shockwaves.push({
+            x: issuer.x,
+            y: issuer.y,
+            r: 14,
+            maxR: 155 * s,
+            color: pulseColor,
+            life: 0.42,
+            maxLife: 0.42
+          });
+          this.pushFloatText({
+            x: issuer.x,
+            y: issuer.y - issuer.h * 0.58,
+            text: orderLabel,
+            color: pulseColor,
+            life: 1.25
+          });
+          this.sound.playTone(kind === 'atk' ? 620 : kind === 'def' ? 460 : 740, 0.12, 'triangle', 0.045);
+          this.commandOrderCooldown = 8.5;
+        } else {
+          this.commandOrderCooldown = 3.0;
+        }
+      }
+    }
+
+    const anySpdOrder = nonBonusEnemies.some((e) => e.commandBuff === 'spd' && (e.commandBuffTimer ?? 0) > 0);
     const scoutCount = nonBonusEnemies.filter((e) => e.type === 'scout' && !e.isSplitChild).length;
     const scoutPaceBoost = 1 + Math.min(5, scoutCount) * 0.04;
     const marchSpeed =
@@ -3302,6 +3903,7 @@ export class OrbitalInvadersGame {
       s *
       formationSpeedMult *
       scoutPaceBoost *
+      (anySpdOrder ? 1.15 : 1) *
       (nonBonusEnemies.length <= 3 ? 1.4 : 1);
     let hitEdge = false;
     const maxEnemyBullets = isBossActive
@@ -3312,6 +3914,13 @@ export class OrbitalInvadersGame {
     for (let i = this.enemies.length - 1; i >= 0; i--) {
       const enemy = this.enemies[i];
       if (enemy.hitFlash > 0) enemy.hitFlash = Math.max(0, enemy.hitFlash - dt);
+      if (enemy.commandBuffTimer && enemy.commandBuffTimer > 0) {
+        enemy.commandBuffTimer = Math.max(0, enemy.commandBuffTimer - dt);
+        if (enemy.commandBuffTimer === 0) {
+          enemy.commandBuff = undefined;
+          enemy.commandSource = null;
+        }
+      }
 
       // Bonus Supply UFO flies horizontally across the top and despawns off-screen
       if (enemy.isBonus) {
@@ -3322,18 +3931,18 @@ export class OrbitalInvadersGame {
         continue;
       }
 
-      // CIWS Interceptor enemy: shoots down nearby incoming player normal bullets!
+      // CIWS Interceptor enemy: wide point-defense dome (148*s) & rapid 0.45s intercept!
       if (enemy.type === 'interceptor') {
-        enemy.interceptCooldown = Math.max(0, (enemy.interceptCooldown ?? 0.5) - dt);
+        enemy.interceptCooldown = Math.max(0, (enemy.interceptCooldown ?? 0.35) - dt);
         if (enemy.interceptCooldown <= 0 && this.bullets.length > 0) {
-          const ciwsRange = 90 * s;
+          const ciwsRange = 148 * s;
           let targetIdx = -1;
           let bestDist = ciwsRange;
           for (let bi = 0; bi < this.bullets.length; bi++) {
             const pb = this.bullets[bi];
             // Never intercept manual click snipe shots (antiAir) so manual sniping always feels reliable
             if (pb.antiAir) continue;
-            if (pb.y < enemy.y - 24 * s) continue;
+            if (pb.y < enemy.y - 36 * s) continue;
             const d = Math.hypot(pb.x - enemy.x, pb.y - enemy.y);
             if (d < bestDist) {
               bestDist = d;
@@ -3363,7 +3972,90 @@ export class OrbitalInvadersGame {
               });
             }
             this.sound.playTone(980, 0.035, 'square', 0.025);
-            enemy.interceptCooldown = 1.0;
+            enemy.interceptCooldown = 0.45;
+          }
+        }
+      }
+
+      // Hijacker enemy: abducts & corrupts a friendly drone with 4 special hack modes (or shutdown)!
+      if (enemy.type === 'hacker') {
+        const heldDrone = this.drones.find((d) => d.hackedBy === enemy);
+        if (heldDrone) {
+          enemy.hackHoldTimer = Math.max(0, (enemy.hackHoldTimer ?? 10) - dt);
+          if (enemy.hackHoldTimer <= 0) {
+            this.releaseHackedDrones(enemy, false);
+            enemy.hackCooldown = 8.5;
+          }
+        } else if (enemy.hackCastTimer !== undefined && enemy.hackCastTimer > 0) {
+          enemy.hackCastTimer -= dt;
+          const tIdx = enemy.hackTargetDroneIdx ?? -1;
+          const targetDrone = this.drones[tIdx];
+          if (!targetDrone || targetDrone.respawnTimer > 0 || targetDrone.hackedBy) {
+            enemy.hackCastTimer = undefined;
+            enemy.hackTargetDroneIdx = undefined;
+            enemy.hackCooldown = 4.0;
+          } else if (enemy.hackCastTimer <= 0) {
+            enemy.hackCastTimer = undefined;
+            enemy.hackTargetDroneIdx = undefined;
+            const modes: readonly HackMode[] = ['power', 'speed', 'armor', 'shutdown'];
+            const mode = modes[Math.floor(Math.random() * modes.length)];
+            if (mode === 'shutdown') {
+              targetDrone.hp = 0;
+              targetDrone.respawnTimer = 6.0;
+              this.spawnParticles(targetDrone.x, targetDrone.y, '#94a3b8', 16);
+              this.pushFloatText({
+                x: targetDrone.x,
+                y: targetDrone.y - 12,
+                text: 'SYSTEM SHUTDOWN! (6s)',
+                color: '#cbd5e1',
+                life: 1.35
+              });
+              this.sound.playGlitchWarning();
+              enemy.hackCooldown = 8.0;
+            } else {
+              targetDrone.hackedBy = enemy;
+              targetDrone.hackMode = mode;
+              targetDrone.hackFireTimer = 0.9;
+              enemy.hackMode = mode;
+              enemy.hackHoldTimer = 10.0;
+              const tag =
+                mode === 'power'
+                  ? '出力暴走ハック!'
+                  : mode === 'speed'
+                    ? '高速連射ハック!'
+                    : '装甲転用ハック!';
+              this.spawnParticles(targetDrone.x, targetDrone.y, '#e879f9', 18);
+              this.pushFloatText({
+                x: enemy.x,
+                y: enemy.y - enemy.h * 0.55,
+                text: `HIJACKED: ${tag}`,
+                color: '#f0abfc',
+                life: 1.45
+              });
+              this.sound.playGlitchWarning();
+            }
+          }
+        } else {
+          enemy.hackCooldown = Math.max(0, (enemy.hackCooldown ?? 4.0) - dt);
+          if (enemy.hackCooldown <= 0) {
+            const freeIndices: number[] = [];
+            let hackedCount = 0;
+            for (let di = 0; di < this.drones.length; di++) {
+              const d = this.drones[di];
+              if (d.hackedBy) hackedCount += 1;
+              else if (d.respawnTimer <= 0) freeIndices.push(di);
+            }
+            const totalAlive = freeIndices.length + hackedCount;
+            const maxHacked = Math.min(2, Math.max(0, totalAlive - 1));
+            if (freeIndices.length > 0 && hackedCount < maxHacked) {
+              const chosen = freeIndices[Math.floor(Math.random() * freeIndices.length)];
+              enemy.hackTargetDroneIdx = chosen;
+              enemy.hackCastTimer = 2.0;
+              enemy.hackCastDuration = 2.0;
+              this.sound.playSniperLock();
+            } else {
+              enemy.hackCooldown = 3.0;
+            }
           }
         }
       }
@@ -3626,7 +4318,7 @@ export class OrbitalInvadersGame {
         }
         const pincerBonus =
           this.lastFormation === 'pincer' && (enemy.type === 'sniper' || enemy.type === 'commander') ? 0.8 : 1;
-        const cmdBonus = !enemy.bossTier && enemy.type !== 'commander' ? 1 / commanderHaste : 1;
+        const cmdBonus = enemy.commandBuff === 'atk' || enemy.commandBuff === 'spd' ? 0.8 : 1;
         enemy.fireTimer = baseInterval * waveFactor * pincerBonus * cmdBonus * (0.76 + Math.random() * 0.48);
       }
     }
@@ -3681,9 +4373,11 @@ export class OrbitalInvadersGame {
 
       let hitDrone = false;
       for (const drone of this.drones) {
-        if (drone.respawnTimer > 0) continue;
+        if (drone.respawnTimer > 0 || drone.hackedBy) continue;
         if (Math.hypot(eb.x - drone.x, eb.y - drone.y) < droneHitRadius + eb.r) {
-          this.damageDrone(drone, eb.dmg);
+          const droneDmg =
+            eb.kind === 'sniper' ? Math.max(eb.dmg * 1.45, drone.maxHp * 0.35) : eb.dmg;
+          this.damageDrone(drone, droneDmg);
           this.enemyBullets.splice(i, 1);
           hitDrone = true;
           break;
@@ -3695,6 +4389,16 @@ export class OrbitalInvadersGame {
       const curFrontY = this.getLayerY(Math.max(0, curFrontIdx));
       if (eb.y >= curFrontY) {
         this.enemyBullets.splice(i, 1);
+        if (eb.kind === 'sniper') {
+          this.shieldRegenJamTimer = 3.5;
+          this.pushFloatText({
+            x: eb.x,
+            y: curFrontY - 26,
+            text: '回復阻害 3.5s!',
+            color: '#fb923c',
+            life: 1.15
+          });
+        }
         if (this.damageDefenseLine(eb.dmg, eb.x, 'SHIELD')) {
           return;
         }
@@ -3768,6 +4472,20 @@ export class OrbitalInvadersGame {
           }
         }
         if (hitBullet) continue;
+      }
+
+      if (this.meteors.length > 0) {
+        let hitMeteor = false;
+        for (let mi = this.meteors.length - 1; mi >= 0; mi--) {
+          const m = this.meteors[mi];
+          if (Math.hypot(b.x - m.x, b.y - m.y) < m.r + b.r + 4) {
+            this.damageMeteor(mi, b.dmg);
+            this.bullets.splice(i, 1);
+            hitMeteor = true;
+            break;
+          }
+        }
+        if (hitMeteor) continue;
       }
 
       for (let j = this.enemies.length - 1; j >= 0; j--) {
@@ -4267,6 +4985,36 @@ export class OrbitalInvadersGame {
     this.drawSectorBackground();
     const motion = this.getSquadronMotion();
 
+    // Energy Resonance Zone (Supply Event)
+    if (this.resonanceZone) {
+      const rz = this.resonanceZone;
+      const pulse = 0.5 + 0.5 * Math.sin(this.bgTime * 5.2);
+      ctx.save();
+      const grad = ctx.createLinearGradient(rz.x, rz.y, rz.x + rz.w, rz.y + rz.h);
+      grad.addColorStop(0, `rgba(34, 211, 238, ${0.11 + pulse * 0.08})`);
+      grad.addColorStop(0.5, `rgba(250, 204, 21, ${0.13 + pulse * 0.07})`);
+      grad.addColorStop(1, `rgba(168, 85, 247, ${0.11 + pulse * 0.08})`);
+      ctx.fillStyle = grad;
+      ctx.fillRect(rz.x, rz.y, rz.w, rz.h);
+
+      ctx.setLineDash([10, 6]);
+      ctx.lineDashOffset = -this.bgTime * 36;
+      ctx.strokeStyle = `rgba(103, 232, 249, ${0.65 + pulse * 0.3})`;
+      ctx.lineWidth = 2.2;
+      ctx.strokeRect(rz.x, rz.y, rz.w, rz.h);
+      ctx.setLineDash([]);
+
+      ctx.font = 'bold 11px Consolas, monospace';
+      ctx.textAlign = 'center';
+      ctx.fillStyle = '#fde047';
+      ctx.fillText(
+        `⚡ 共振域 CR×2.5 / OC+ (${Math.ceil(rz.timer)}s)`,
+        rz.x + rz.w / 2,
+        rz.y + 16
+      );
+      ctx.restore();
+    }
+
     // Multi-layer Tiered Defense Lines
     if (motion.shieldAlpha > 0.02) {
       const frontIdx = this.getFrontActiveLayerIndex();
@@ -4370,6 +5118,54 @@ export class OrbitalInvadersGame {
         ctx.stroke();
       }
       ctx.restore();
+    }
+
+    // Rare Mineral Meteors (Supply Event)
+    for (const m of this.meteors) {
+      ctx.save();
+      ctx.translate(m.x, m.y);
+      ctx.rotate(m.rot);
+      const glow = ctx.createRadialGradient(0, 0, m.r * 0.2, 0, 0, m.r * 1.65);
+      glow.addColorStop(0, 'rgba(251, 191, 36, 0.5)');
+      glow.addColorStop(1, 'rgba(251, 191, 36, 0)');
+      ctx.fillStyle = glow;
+      ctx.beginPath();
+      ctx.arc(0, 0, m.r * 1.65, 0, Math.PI * 2);
+      ctx.fill();
+
+      ctx.fillStyle = m.hitFlash > 0 ? '#ffffff' : '#92400e';
+      ctx.strokeStyle = m.hitFlash > 0 ? '#fef08a' : '#fbbf24';
+      ctx.lineWidth = 2;
+      ctx.beginPath();
+      const sides = 7;
+      for (let k = 0; k < sides; k++) {
+        const a = (Math.PI * 2 * k) / sides;
+        const rad = m.r * (k % 2 === 0 ? 1 : 0.78);
+        const px = Math.cos(a) * rad;
+        const py = Math.sin(a) * rad;
+        if (k === 0) ctx.moveTo(px, py);
+        else ctx.lineTo(px, py);
+      }
+      ctx.closePath();
+      ctx.fill();
+      ctx.stroke();
+
+      // Glowing mineral core
+      ctx.fillStyle = '#fef08a';
+      ctx.beginPath();
+      ctx.arc(m.r * 0.16, -m.r * 0.12, m.r * 0.28, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.restore();
+
+      if (m.hp < m.maxHp) {
+        const bw = m.r * 2.1;
+        const bx = m.x - bw / 2;
+        const by = m.y - m.r - 8;
+        ctx.fillStyle = 'rgba(15, 23, 42, 0.8)';
+        ctx.fillRect(bx, by, bw, 4);
+        ctx.fillStyle = '#fbbf24';
+        ctx.fillRect(bx, by, bw * Math.max(0, m.hp / m.maxHp), 4);
+      }
     }
 
     // Material drops
@@ -4476,20 +5272,20 @@ export class OrbitalInvadersGame {
         ctx.stroke();
         ctx.restore();
       } else if (enemy.type === 'interceptor') {
-        // Subtle dashed red CIWS point-defense zone ring (90 * s) so players immediately see its intercept radius
+        // Subtle dashed red CIWS point-defense zone ring (148 * s) covering nearby allies
         ctx.save();
-        ctx.setLineDash([4, 6]);
-        ctx.strokeStyle = 'rgba(244, 63, 94, 0.22)';
-        ctx.lineWidth = 1.2;
+        ctx.setLineDash([5, 6]);
+        ctx.strokeStyle = 'rgba(244, 63, 94, 0.25)';
+        ctx.lineWidth = 1.3;
         ctx.beginPath();
-        ctx.arc(enemy.x, enemy.y, 90 * s, 0, Math.PI * 2);
+        ctx.arc(enemy.x, enemy.y, 148 * s, 0, Math.PI * 2);
         ctx.stroke();
         ctx.restore();
 
         // Rotating CIWS point-defense radar ring
         ctx.save();
         ctx.translate(enemy.x, enemy.y);
-        ctx.rotate(this.bgTime * 2.4);
+        ctx.rotate(this.bgTime * 2.8);
         ctx.setLineDash([5, 5]);
         ctx.strokeStyle = 'rgba(20, 184, 166, 0.55)';
         ctx.lineWidth = 1.5;
@@ -4497,11 +5293,72 @@ export class OrbitalInvadersGame {
         ctx.arc(0, 0, enemy.w * 0.72, 0, Math.PI * 2);
         ctx.stroke();
         ctx.setLineDash([]);
-        ctx.strokeStyle = 'rgba(244, 63, 94, 0.65)';
+        ctx.strokeStyle = 'rgba(244, 63, 94, 0.72)';
         ctx.lineWidth = 1.8;
         ctx.beginPath();
         ctx.arc(0, 0, enemy.w * 0.72, 0, Math.PI * 0.45);
         ctx.stroke();
+        ctx.restore();
+      } else if (enemy.type === 'hacker') {
+        // Hijacker digital waveform hacking beam during cast
+        if (enemy.hackCastTimer !== undefined && enemy.hackCastTimer > 0 && enemy.hackTargetDroneIdx !== undefined) {
+          const td = this.drones[enemy.hackTargetDroneIdx];
+          if (td && td.respawnTimer <= 0) {
+            const prog = 1 - enemy.hackCastTimer / Math.max(0.01, enemy.hackCastDuration ?? 2.0);
+            ctx.save();
+            ctx.strokeStyle = `rgba(132, 204, 22, ${0.45 + prog * 0.55})`;
+            ctx.lineWidth = 1.8 + prog * 2.0;
+            ctx.beginPath();
+            const steps = 10;
+            for (let k = 0; k <= steps; k++) {
+              const t = k / steps;
+              const bx = enemy.x + (td.x - enemy.x) * t + (k > 0 && k < steps ? Math.sin(this.bgTime * 22 + k * 1.4) * 9 * s : 0);
+              const by = enemy.y + enemy.h * 0.4 + (td.y - (enemy.y + enemy.h * 0.4)) * t;
+              if (k === 0) ctx.moveTo(bx, by);
+              else ctx.lineTo(bx, by);
+            }
+            ctx.stroke();
+            ctx.strokeStyle = `rgba(232, 121, 249, ${0.4 + prog * 0.55})`;
+            ctx.lineWidth = 1.2;
+            ctx.stroke();
+            ctx.restore();
+          }
+        }
+        // Armor Siphon shield ring while holding a drone in 'armor' mode
+        if (enemy.hackMode === 'armor' && this.drones.some((d) => d.hackedBy === enemy)) {
+          ctx.save();
+          ctx.strokeStyle = 'rgba(192, 132, 252, 0.88)';
+          ctx.fillStyle = 'rgba(192, 132, 252, 0.14)';
+          ctx.lineWidth = 2.6;
+          ctx.beginPath();
+          ctx.arc(enemy.x, enemy.y, enemy.w * 0.74, 0, Math.PI * 2);
+          ctx.fill();
+          ctx.stroke();
+          ctx.restore();
+        }
+      }
+
+      // Commander Tactical Order buff aura & overhead badge (ATK / DEF / SPD)
+      if (enemy.commandBuff && (enemy.commandBuffTimer ?? 0) > 0) {
+        const bCol =
+          enemy.commandBuff === 'atk'
+            ? '#e879f9'
+            : enemy.commandBuff === 'def'
+              ? '#818cf8'
+              : '#fbbf24';
+        ctx.save();
+        ctx.strokeStyle = bCol;
+        ctx.globalAlpha = 0.72;
+        ctx.lineWidth = 1.9;
+        ctx.beginPath();
+        ctx.arc(enemy.x, enemy.y, enemy.w * 0.66, 0, Math.PI * 2);
+        ctx.stroke();
+        ctx.globalAlpha = 0.95;
+        ctx.font = `bold ${Math.round(8.5 * Math.min(1.2, s))}px Consolas, monospace`;
+        ctx.textAlign = 'center';
+        ctx.fillStyle = bCol;
+        const badge = enemy.commandBuff.toUpperCase();
+        ctx.fillText(badge, enemy.x, enemy.y - enemy.h * 0.56 - (enemy.hp < enemy.maxHp ? 11 : 4));
         ctx.restore();
       }
 
@@ -4783,17 +5640,55 @@ export class OrbitalInvadersGame {
         this.drawThrusterFlame(dx, dy - 8 * s * tierScale, 4.0 * s, 20 * s * motion.thrustRetreat, '#fb923c', -1);
       }
 
-      ctx.fillStyle = motion.criticalFlash ? 'rgba(244, 63, 94, 0.38)' : style.aura;
+      const isHacked = Boolean(drone.hackedBy);
+      const isBoosted = (drone.boostTimer ?? 0) > 0;
+      if (isHacked && drone.hackedBy) {
+        // Red digital tether line connecting Hijacker -> abducted drone
+        ctx.save();
+        ctx.strokeStyle = 'rgba(244, 63, 94, 0.75)';
+        ctx.lineWidth = 1.8;
+        ctx.setLineDash([4, 4]);
+        ctx.beginPath();
+        ctx.moveTo(drone.hackedBy.x, drone.hackedBy.y + drone.hackedBy.h * 0.4);
+        ctx.lineTo(dx, dy);
+        ctx.stroke();
+        ctx.restore();
+      }
+
+      ctx.fillStyle = isHacked
+        ? 'rgba(244, 63, 94, 0.40)'
+        : isBoosted
+          ? 'rgba(250, 204, 21, 0.34)'
+          : motion.criticalFlash
+            ? 'rgba(244, 63, 94, 0.38)'
+            : style.aura;
       ctx.beginPath();
       ctx.arc(dx, dy, 13 * s * tierScale, 0, Math.PI * 2);
       ctx.fill();
 
       const frameColor =
-        drone.hitFlash > 0 ? '#ffffff' : motion.criticalFlash ? '#fb7185' : style.frame;
-      const coreColor = motion.criticalFlash ? '#fde047' : style.core;
+        drone.hitFlash > 0
+          ? '#ffffff'
+          : isHacked
+            ? '#f43f5e'
+            : motion.criticalFlash
+              ? '#fb7185'
+              : style.frame;
+      const coreColor = isHacked ? '#e879f9' : motion.criticalFlash ? '#fde047' : style.core;
       this.drawSprite(DRONE_BIT_SPRITE, dx, dy, 2.5 * s * tierScale, frameColor, coreColor);
 
-      if (drone.tier >= 2 && this.transitionKind === null) {
+      if (isHacked) {
+        const modeTag =
+          drone.hackMode === 'power'
+            ? '[PWR HACK]'
+            : drone.hackMode === 'speed'
+              ? '[SPD HACK]'
+              : '[ARM HACK]';
+        ctx.font = 'bold 9px Consolas, monospace';
+        ctx.textAlign = 'center';
+        ctx.fillStyle = '#fda4af';
+        ctx.fillText(modeTag, dx, dy + 16 * s * tierScale);
+      } else if (drone.tier >= 2 && this.transitionKind === null) {
         ctx.font = 'bold 10px Consolas, monospace';
         ctx.textAlign = 'center';
         ctx.fillStyle = style.frame;
@@ -5302,6 +6197,27 @@ export class OrbitalInvadersGame {
 
       ctx.restore();
     }
+
+    // Touch long-press snipe charge ring
+    if (this.touchHoldActive && this.touchHoldTimer > 0.03 && this.transitionKind === null) {
+      const progress = Math.min(1, this.touchHoldTimer / this.touchSnipeHoldSec);
+      const ready = this.snipeCooldown <= 0;
+      const col = ready ? '#22d3ee' : '#94a3b8';
+      const baseR = (34 - progress * 14) * Math.min(1.25, s);
+      ctx.save();
+      ctx.strokeStyle = col;
+      ctx.lineWidth = 3;
+      ctx.globalAlpha = 0.88;
+      ctx.beginPath();
+      ctx.arc(this.touchHoldX, this.touchHoldY, baseR, -Math.PI / 2, -Math.PI / 2 + Math.PI * 2 * progress);
+      ctx.stroke();
+      ctx.globalAlpha = 0.3;
+      ctx.lineWidth = 1.5;
+      ctx.beginPath();
+      ctx.arc(this.touchHoldX, this.touchHoldY, baseR + 4, 0, Math.PI * 2);
+      ctx.stroke();
+      ctx.restore();
+    }
   }
 
   private emitHud(): void {
@@ -5339,6 +6255,15 @@ export class OrbitalInvadersGame {
           ? getNovaStats(eqModLv).chance
           : 0;
 
+    const ach = this.getAchMults();
+    const rank = getCommanderRank(this.state.achievements.length);
+    const activeSupplyEventLabel =
+      this.meteorSpawnRemaining > 0 || this.meteors.length > 0
+        ? '☄ 希少流星群'
+        : this.resonanceZone
+          ? `⚡ 共振域 (${Math.ceil(this.resonanceZone.timer)}s)`
+          : null;
+
     this.onHudUpdate(
       {
         wave: this.state.wave,
@@ -5354,7 +6279,7 @@ export class OrbitalInvadersGame {
         formationName: this.currentFormationName,
         overclockTimer: this.overclockTimer,
         credits: this.state.credits,
-        dps: calculateDps(this.state, oc),
+        dps: Math.round(calculateDps(this.state, oc) * ach.powerMult),
         darkMatter: this.state.darkMatter,
         totalDarkMatter: this.state.totalDarkMatter,
         dmMultiplier: getDmMultiplier(this.state.totalDarkMatter),
@@ -5382,7 +6307,9 @@ export class OrbitalInvadersGame {
         shieldHp: frontLayer ? frontLayer.hp : 0,
         shieldMaxHp: frontLayer
           ? frontLayer.maxHp
-          : getShieldMaxHp(this.state.upgrades.shield, 1, cleared, this.state.totalDarkMatter),
+          : Math.round(
+              getShieldMaxHp(this.state.upgrades.shield, 1, cleared, this.state.totalDarkMatter) * ach.defenseMult
+            ),
         frontLayerTier: frontLayer ? frontLayer.tier : 1,
         activeLayers,
         totalLayers: this.layers.length,
@@ -5394,15 +6321,19 @@ export class OrbitalInvadersGame {
         moduleCooldownMax,
         modulePassiveChance,
         moduleProcFlash: this.moduleProcFlash,
-        pendingDarkMatter: getPendingDarkMatter(
-          Math.max(this.state.wave, this.state.frontierWave),
-          this.state.research
+        pendingDarkMatter: Math.floor(
+          getPendingDarkMatter(Math.max(this.state.wave, this.state.frontierWave), this.state.research) * ach.dmMult
         ),
         waveBanner: this.waveBanner,
         cannonTier: this.state.cannonTier,
         cannonMerges: this.getCannonMergeOptions(),
         droneMerges: this.getDroneMergeOptions(),
         shieldMerges: this.getShieldMergeOptions(),
+        achievementsUnlockedCount: this.state.achievements.length,
+        achievementsTotalCount: ACHIEVEMENT_DEFS.length,
+        commanderRankTitle: rank.title,
+        commanderRankColor: rank.color,
+        activeSupplyEventLabel,
         status: {
           cannonTier: this.state.cannonTier,
           baseDamage: Math.round(
@@ -5411,7 +6342,9 @@ export class OrbitalInvadersGame {
               this.state.totalDarkMatter,
               cleared,
               this.state.cannonTier
-            ) * oc
+            ) *
+              oc *
+              ach.powerMult
           ),
           baseFireRate: getFireRate(this.state.upgrades.fireRate),
           baseShots: 1 + this.state.upgrades.multishot,
@@ -5425,24 +6358,34 @@ export class OrbitalInvadersGame {
               this.state.totalDarkMatter,
               1,
               cleared
-            ) * oc
+            ) *
+              oc *
+              ach.powerMult
           ),
           droneInterceptCooldown: getDroneInterceptCooldown(this.state.research),
           droneAttackDmgT1: Math.round(
             getBulletDamage(this.state.upgrades.damage, this.state.totalDarkMatter, cleared) *
               DRONE_ATTACK_DAMAGE_RATIO *
-              oc
+              oc *
+              ach.powerMult
           ),
-          droneMaxHpT1: getDroneMaxHp(this.state.upgrades.droneArmor, 1, cleared, this.state.totalDarkMatter),
+          droneMaxHpT1: Math.round(
+            getDroneMaxHp(this.state.upgrades.droneArmor, 1, cleared, this.state.totalDarkMatter) * ach.defenseMult
+          ),
           droneRespawnSec: getDroneRespawnSeconds(this.state.research),
           shieldTiers: [...this.state.shieldTiers],
-          shieldRegenPerSec: getShieldRegenPerSec(
-            this.state.upgrades.shield,
-            frontLayer ? frontLayer.tier : 1,
-            cleared,
-            this.state.totalDarkMatter
-          ),
-          creditMultiplier: getCreditMultiplier(this.state.upgrades.creditAmp) * getSectorCreditMultiplier(cleared) * oc,
+          shieldRegenPerSec:
+            getShieldRegenPerSec(
+              this.state.upgrades.shield,
+              frontLayer ? frontLayer.tier : 1,
+              cleared,
+              this.state.totalDarkMatter
+            ) * ach.defenseMult,
+          creditMultiplier:
+            getCreditMultiplier(this.state.upgrades.creditAmp) *
+            getSectorCreditMultiplier(cleared) *
+            oc *
+            ach.creditMult,
           sectorPowerMult: getSectorPowerMultiplier(cleared),
           sectorDefenseMult: getSectorDefenseMultiplier(cleared),
           sectorCreditMult: getSectorCreditMultiplier(cleared),

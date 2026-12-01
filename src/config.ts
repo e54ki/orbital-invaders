@@ -20,7 +20,7 @@ export const PRESTIGE_UNLOCK_WAVE = 10;
 export const SHIELD_LAYERS_UNLOCK_WAVE = 3;
 export const DRONE_RESPAWN_SECONDS = 12;
 export const OFFLINE_MIN_SECONDS = 30;
-export const OFFLINE_MAX_SECONDS = 24 * 60 * 60;
+export const OFFLINE_MAX_SECONDS = 8 * 60 * 60;
 export const WAVES_PER_SECTOR = 100;
 export const MID_BOSS_OVERCLOCK_SECONDS = 30;
 export const MID_BOSS_OVERCLOCK_MULT = 1.5;
@@ -259,6 +259,7 @@ export const ENEMY_TYPES: readonly EnemyType[] = [
   'splitter',
   'sniper',
   'interceptor',
+  'hacker',
   'ufo',
   'miniBossAssault',
   'miniBossCarrier',
@@ -294,12 +295,12 @@ export const ENEMY_META: Record<EnemyType, EnemyMeta> = {
     type: 'commander',
     name: 'コマンダー',
     enName: 'COMMANDER',
-    role: '後衛・指揮官機',
+    role: '後衛・戦術指揮官機',
     color: '#a855f7',
     baseHp: 38,
-    baseReward: 13,
+    baseReward: 15,
     drops: '装甲片 / 量子コア / プラズマ / クロノ / 星核(極稀)',
-    note: '生存中は編隊全体の射撃回転を+18%（最大+36%）加速させる指揮官機。Wave8以降は分裂クラスター弾も放つ。'
+    note: 'Wave3から3種の戦術号令（攻撃ATK/装甲DEF/突撃SPD）を周期発令し配下を強化。発令元を倒すと指揮崩壊で全バフ即解除！'
   },
   aegis: {
     type: 'aegis',
@@ -329,25 +330,37 @@ export const ENEMY_META: Record<EnemyType, EnemyMeta> = {
     type: 'sniper',
     name: 'スナイパー',
     enName: 'SNIPER',
-    role: '後衛・高出力狙撃艦（W7〜）',
+    role: '後衛・対ドローン超高速狙撃艦（W7〜）',
     color: '#fb923c',
     coreColor: '#fef08a',
     baseHp: 18,
     baseReward: 16,
     drops: '量子コア / プラズマ / クロノ / 星核(稀)',
-    note: '赤熱レティクル照準の後に高威力（×2.2）レールガン弾を放つ危険機。防空か速攻撃破が有効。'
+    note: '稼働ドローンを100%優先ロックし超音速レールガンで狙撃。ドローン不在時は防衛ラインの回復を3.5秒停止させる。'
   },
   interceptor: {
     type: 'interceptor',
     name: 'CIWS迎撃艦',
     enName: 'CIWS INTERCEPTOR',
-    role: '中衛・対弾迎撃艦（W8〜）',
+    role: '中衛・広域対弾迎撃艦（W8〜）',
     color: '#14b8a6',
     coreColor: '#f43f5e',
     baseHp: 46,
     baseReward: 17,
     drops: '量子コア / クロノ / 装甲片',
-    note: '周囲の味方通常弾を赤いCIWSレーザーで迎撃する敵側の防空艦。連射・マルチレーザーの飽和弾幕や軌道レーザーで突破！'
+    note: '周囲の味方を包括する広域防空ドームを展開し、高回転で味方通常弾を撃墜。右クリ即着スナイプや軌道レーザーが有効。'
+  },
+  hacker: {
+    type: 'hacker',
+    name: 'ハイジャッカー',
+    enName: 'HIJACKER',
+    role: '後衛・電子戦ハッキング艦（W9〜）',
+    color: '#84cc16',
+    coreColor: '#e879f9',
+    baseHp: 36,
+    baseReward: 19,
+    drops: '量子コア / クロノ / プラズマ / 星核(極稀)',
+    note: 'ドローンを拉致＆敵砲台化する電子戦艦。出力暴走・高速連射・装甲転用・強制停止の4種ハッキングを操る。撃破でドローン救出！'
   },
   ufo: {
     type: 'ufo',
@@ -714,6 +727,22 @@ export function getBulletDamage(
 
 export function getFireRate(level: number): number {
   return 1.8 + (level - 1) * 0.25;
+}
+
+export function getManualLeftStats(level: number): { dmgMult: number; cooldown: number } {
+  const lv = Math.max(0, Math.floor(level));
+  return {
+    dmgMult: 1.6 + lv * 0.04,
+    cooldown: Math.max(0.6, 0.85 - lv * 0.01)
+  };
+}
+
+export function getManualRightStats(level: number): { dmgMult: number; cooldown: number } {
+  const lv = Math.max(0, Math.floor(level));
+  return {
+    dmgMult: 1.4 + lv * 0.12,
+    cooldown: Math.max(1.6, 2.6 - lv * 0.04)
+  };
 }
 
 export function getDroneInterceptDamage(
@@ -1279,6 +1308,20 @@ export const UPGRADE_DEFS: readonly UpgradeDef[] = [
       lv >= CANNON_MULTISHOT_CAP
         ? `同時 ${1 + lv} 連射（W${getCannonMergeRequiredWave(state.cannonTier)}到達でT${state.cannonTier + 1}へ統合可能!）`
         : `T${state.cannonTier} 同時 ${1 + lv} 連射（7連射＋W${getCannonMergeRequiredWave(state.cannonTier)}でT${state.cannonTier + 1}統合）`
+  },
+  {
+    id: 'manualCannon',
+    category: 'base',
+    name: '手動照準ブースター',
+    baseCost: 95,
+    scale: 1.45,
+    max: 25,
+    initialLevel: 0,
+    describe: (lv) => {
+      const l = getManualLeftStats(lv);
+      const r = getManualRightStats(lv);
+      return `左: ×${l.dmgMult.toFixed(2)} (${l.cooldown.toFixed(2)}s) / 右即着: ×${r.dmgMult.toFixed(2)} (${r.cooldown.toFixed(2)}s)`;
+    }
   },
 
   // ドローン（Tier 1 増設 + 基本強化）

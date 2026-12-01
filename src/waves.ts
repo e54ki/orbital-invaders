@@ -58,6 +58,9 @@ function makeEnemy(
   } else if (type === 'interceptor') {
     w = 29 * scale;
     h = 25 * scale;
+  } else if (type === 'hacker') {
+    w = 29 * scale;
+    h = 26 * scale;
   } else if (meta.bossTier === 'mini') {
     w = 88 * scale;
     h = 54 * scale;
@@ -105,7 +108,8 @@ function makeEnemy(
     dashCooldown: type === 'miniBossAssault' ? 4.2 : undefined,
     dashVx: 0,
     gravityCooldown: type === 'grandBoss' ? 8.0 : undefined,
-    interceptCooldown: type === 'interceptor' ? 0.55 + Math.random() * 0.45 : undefined
+    interceptCooldown: type === 'interceptor' ? 0.35 + Math.random() * 0.25 : undefined,
+    hackCooldown: type === 'hacker' ? 3.2 + Math.random() * 2.2 : undefined
   };
 }
 
@@ -129,6 +133,26 @@ export function createSupplyUfo(globalWave: number, width: number, height: numbe
     fireTimer: 999,
     isBonus: true,
     vx: speed
+  });
+}
+
+export function createGoldenUfoConvoy(globalWave: number, width: number, height: number, scale: number): Enemy[] {
+  const fromLeft = Math.random() < 0.5;
+  const baseY = Math.max(46, height * 0.105);
+  const speed = (width / (14.8 + Math.random() * 1.2)) * (fromLeft ? 1 : -1);
+  const gap = 82 * scale;
+  return [0, 1, 2].map((idx) => {
+    const startX = fromLeft ? -28 * scale - idx * gap : width + 28 * scale + idx * gap;
+    const e = makeEnemy('ufo', startX, baseY + (idx % 2) * 12 * scale, scale, globalWave, {
+      hpMult: 0.72,
+      rewardMult: 44 / 65,
+      fireTimer: 999,
+      isBonus: true,
+      vx: speed
+    });
+    e.color = '#facc15';
+    e.coreColor = '#fef08a';
+    return e;
   });
 }
 
@@ -176,7 +200,7 @@ export function buildWaveSpawn(
     });
     enemies.push(boss);
 
-    const escortTypes: EnemyType[] = ['sniper', 'interceptor', 'aegis', 'aegis', 'interceptor', 'sniper'];
+    const escortTypes: EnemyType[] = ['sniper', 'hacker', 'aegis', 'aegis', 'interceptor', 'sniper'];
     const span = Math.min(width - 110, 560 * scale);
     const startX = (width - span) / 2;
     const escortY = Math.max(176, height * 0.34);
@@ -292,7 +316,8 @@ export function buildWaveSpawn(
         if (r === rows - 1 && distFromCenter > 1) continue; // sharp spear tip
         let type: EnemyType = 'scout';
         if (r === 0) {
-          type = globalWave >= 7 && distFromCenter >= mid - 0.5 ? 'sniper' : 'commander';
+          if (globalWave >= 9 && distFromCenter === 0) type = 'hacker';
+          else type = globalWave >= 7 && distFromCenter >= mid - 0.5 ? 'sniper' : 'commander';
         } else if (r === rows - 1 && distFromCenter === 0 && globalWave >= 4) {
           type = 'aegis';
         } else if (r === 1) {
@@ -323,7 +348,9 @@ export function buildWaveSpawn(
           let type: EnemyType = 'scout';
           if (r === 0) {
             const isOuter = (side === 0 && c === 0) || (side === 1 && c === sideCols - 1);
-            type = globalWave >= 7 && isOuter ? 'sniper' : 'commander';
+            const isInner = (side === 0 && c === sideCols - 1) || (side === 1 && c === 0);
+            if (globalWave >= 9 && isInner) type = 'hacker';
+            else type = globalWave >= 7 && isOuter ? 'sniper' : 'commander';
           } else if (r === 1) {
             if (globalWave >= 8 && c === 0) type = 'interceptor';
             else type = globalWave >= 6 && c === 1 ? 'splitter' : 'striker';
@@ -365,9 +392,14 @@ export function buildWaveSpawn(
     const spacingY = Math.min(52 * scale, height * 0.11);
     const startX = (width - spacingX * (cols - 1)) / 2;
 
-    // Back row: Commander & Sniper
+    // Back row: Commander, Sniper & Hijacker (W9+)
     for (let c = 0; c < cols; c++) {
-      const type: EnemyType = globalWave >= 7 && (c === 0 || c === cols - 1) ? 'sniper' : 'commander';
+      const type: EnemyType =
+        globalWave >= 7 && (c === 0 || c === cols - 1)
+          ? 'sniper'
+          : globalWave >= 9 && c === Math.floor(cols / 2)
+            ? 'hacker'
+            : 'commander';
       enemies.push(makeEnemy(type, startX + c * spacingX, startY, scale, globalWave, { hpMult: 0.96 }));
     }
     // Mid row: Striker, Splitter & CIWS Interceptor (W8+)
@@ -401,7 +433,9 @@ export function buildWaveSpawn(
       for (let c = 0; c < cols; c++) {
         let type: EnemyType;
         if (r === 0) {
-          type = globalWave >= 7 && (c === 0 || c === cols - 1) ? 'sniper' : 'commander';
+          if (globalWave >= 7 && (c === 0 || c === cols - 1)) type = 'sniper';
+          else if (globalWave >= 9 && c === Math.floor(cols / 2)) type = 'hacker';
+          else type = 'commander';
         } else if (r === 1) {
           if (globalWave >= 8 && (c === 1 || c === cols - 2)) type = 'interceptor';
           else type = globalWave >= 6 && c === Math.floor(cols / 2) ? 'splitter' : 'striker';

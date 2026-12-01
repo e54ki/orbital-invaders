@@ -2,8 +2,14 @@
 <html lang="ja">
 <head>
   <meta charset="UTF-8" />
-  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <link rel="icon" type="image/svg+xml" href="/favicon.svg" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
+  <meta name="theme-color" content="#070b18" />
+  <meta name="mobile-web-app-capable" content="yes" />
+  <meta name="apple-mobile-web-app-capable" content="yes" />
+  <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
+  <link rel="icon" type="image/svg+xml" href="./favicon.svg" />
+  <link rel="manifest" href="./manifest.webmanifest" />
+  <link rel="apple-touch-icon" href="./icons/icon-192.png" />
   <title>ORBITAL INVADERS — SF放置インベーダー</title>
 </head>
 <body>
@@ -17,19 +23,22 @@
         <span id="ui-sector-pill" class="pill pill-sector">S1: ORBITAL FRONTIER</span>
         <span class="pill">WAVE <strong id="ui-wave">1</strong><small id="ui-total-wave" class="pill-sub">/100</small></span>
         <button id="ui-hold-pill" class="pill pill-hold-btn" type="button" title="クリックで自動進撃 / 防衛周回を切替">進行: 自動</button>
+        <span id="ui-supply-pill" class="pill pill-supply hidden"></span>
         <span id="ui-oc-wrap" class="pill pill-oc hidden">OVERCLOCK <strong id="ui-oc">30s</strong></span>
         <span class="stat-box"><strong id="ui-credits" class="stat-credits">0</strong> <small>CR</small></span>
         <span class="stat-box"><small>DPS</small> <strong id="ui-dps">0</strong></span>
         <span id="ui-dm-wrap" class="stat-box hidden"><small>DM</small> <strong id="ui-dm" class="stat-dm">0</strong> (<span id="ui-dm-mult">x1.0</span>)</span>
       </div>
       <div class="topbar-actions">
-        <button id="btn-modules" class="btn-ghost btn-mod-outline" type="button">兵装</button>
-        <button id="btn-dm-lab" class="btn-ghost btn-dm-outline" type="button">DM研究</button>
-        <button id="btn-codex" class="btn-ghost btn-accent-outline" type="button">図鑑</button>
-        <button id="btn-stats-modal" class="btn-ghost btn-accent-outline" type="button">戦況データ</button>
-        <button id="btn-sfx" class="btn-ghost" type="button">SE: OFF</button>
-        <button id="btn-bgm" class="btn-ghost" type="button" title="クリックで OFF / 小 / 中 / 大 を切替">BGM: OFF</button>
-        <button id="btn-reset" class="btn-ghost" type="button">リセット</button>
+        <button id="btn-achievements" class="btn-ghost btn-ach-outline desktop-only" type="button">戦功</button>
+        <button id="btn-modules" class="btn-ghost btn-mod-outline desktop-only" type="button">兵装</button>
+        <button id="btn-dm-lab" class="btn-ghost btn-dm-outline desktop-only" type="button">DM研究</button>
+        <button id="btn-codex" class="btn-ghost btn-accent-outline desktop-only" type="button">図鑑</button>
+        <button id="btn-stats-modal" class="btn-ghost btn-accent-outline desktop-only" type="button">戦況データ</button>
+        <button id="btn-sfx" class="btn-ghost desktop-only" type="button">SE: OFF</button>
+        <button id="btn-bgm" class="btn-ghost desktop-only" type="button" title="クリックで OFF / 小 / 中 / 大 を切替">BGM: OFF</button>
+        <button id="btn-settings" class="btn-ghost btn-settings-btn" type="button" title="設定・セーブデータ移行">⚙ 設定</button>
+        <button id="btn-reset" class="btn-ghost desktop-only" type="button">リセット</button>
       </div>
     </header>
 
@@ -221,6 +230,89 @@
         <button id="btn-close-codex" class="btn-ghost" type="button">閉じる (Esc)</button>
       </div>
       <div id="codex-modal-body" class="codex-body"></div>
+    </div>
+  </div>
+
+  <!-- Achievement Unlock Toast -->
+  <div id="achievement-toast" class="ach-toast hidden" aria-live="polite"></div>
+
+  <!-- Achievements & Commander Rank Modal -->
+  <div id="ach-modal" class="modal-backdrop hidden" role="dialog" aria-modal="true" aria-label="戦功アチーブメント">
+    <div class="modal-dialog">
+      <div class="modal-head">
+        <div>
+          <div class="modal-title">戦功アチーブメント ＆ 艦隊司令ランク</div>
+          <div class="modal-sub">勲章を解放するごとに永続ボーナスが蓄積（転生後も保持・最大30種）</div>
+        </div>
+        <button id="btn-close-ach" class="btn-ghost" type="button">閉じる (Esc)</button>
+      </div>
+      <div id="ach-rank-banner" class="ach-rank-banner"></div>
+      <div id="ach-bonus-summary" class="codex-summary"></div>
+      <div id="ach-grid" class="ach-grid"></div>
+    </div>
+  </div>
+
+  <!-- Mobile Bottom Navigation Dock -->
+  <nav id="mobile-dock" class="mobile-dock" aria-label="メニュー">
+    <button id="dock-ach" class="dock-btn" type="button"><span>🎖</span><small>戦功</small></button>
+    <button id="dock-modules" class="dock-btn" type="button"><span>⚡</span><small>兵装</small></button>
+    <button id="dock-dm" class="dock-btn" type="button"><span>✦</span><small>DM研究</small></button>
+    <button id="dock-codex" class="dock-btn" type="button"><span>📘</span><small>図鑑</small></button>
+    <button id="dock-stats" class="dock-btn" type="button"><span>📊</span><small>戦況</small></button>
+  </nav>
+
+  <!-- Settings & Save Transfer Modal -->
+  <div id="settings-modal" class="modal-backdrop hidden" role="dialog" aria-modal="true" aria-label="設定とセーブデータ移行">
+    <div class="modal-dialog modal-compact">
+      <div class="modal-head">
+        <div>
+          <div class="modal-title">設定 ＆ セーブデータ移行</div>
+          <div class="modal-sub">サウンド設定・PC⇔スマホ間のセーブ引き継ぎ・初期化</div>
+        </div>
+        <button id="btn-close-settings" class="btn-ghost" type="button">閉じる (Esc)</button>
+      </div>
+
+      <div class="settings-section">
+        <div class="settings-title">サウンド設定</div>
+        <div class="settings-row">
+          <button id="btn-modal-sfx" class="btn-ghost" type="button">SE: OFF</button>
+          <button id="btn-modal-bgm" class="btn-ghost" type="button">BGM: OFF</button>
+        </div>
+      </div>
+
+      <div class="settings-section">
+        <div class="settings-title">セーブ書き出し（この端末 → 別端末）</div>
+        <div class="settings-desc">引き継ぎコードをコピーしてLINEやメモに貼るだけで、PC⇔スマホ間で簡単に移行できます。</div>
+        <div class="settings-row">
+          <button id="btn-export-copy" class="btn-primary" type="button">引き継ぎコードをコピー</button>
+          <button id="btn-export-file" class="btn-ghost" type="button">JSONファイル保存</button>
+        </div>
+        <div id="export-feedback" class="settings-feedback hidden"></div>
+      </div>
+
+      <div class="settings-section">
+        <div class="settings-title">セーブ読み込み（別端末 → この端末）</div>
+        <textarea id="import-code-input" class="import-textarea" rows="3" placeholder="OI1: で始まる引き継ぎコードを貼り付け..."></textarea>
+        <div class="settings-row">
+          <button id="btn-import-check" class="btn-primary" type="button">内容を確認する</button>
+          <button id="btn-import-file" class="btn-ghost" type="button">JSONファイル読込</button>
+          <input id="import-file-input" type="file" accept=".json,.txt,application/json,text/plain" class="hidden" />
+        </div>
+        <div id="import-error" class="settings-error hidden"></div>
+        <div id="import-preview" class="import-preview hidden">
+          <div id="import-compare" class="import-compare"></div>
+          <div id="import-warn" class="import-warn hidden">⚠ 読み込みデータの方が現在より進行度が低い可能性があります。上書き前にご確認ください。</div>
+          <div class="settings-row">
+            <button id="btn-import-apply" class="btn-primary" type="button">このデータで上書きする</button>
+            <button id="btn-import-cancel" class="btn-ghost" type="button">キャンセル</button>
+          </div>
+        </div>
+      </div>
+
+      <div class="settings-section settings-danger">
+        <div class="settings-title">データ初期化</div>
+        <button id="btn-modal-reset" class="btn-ghost btn-danger" type="button">セーブデータをリセット</button>
+      </div>
     </div>
   </div>
 

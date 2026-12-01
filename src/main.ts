@@ -1,4 +1,12 @@
+/// <reference types="vite/client" />
 import './style.css';
+import {
+  ACHIEVEMENT_DEFS,
+  BONUS_KIND_LABELS,
+  COMMANDER_RANKS,
+  getAchievementMultipliers,
+  getCommanderRank
+} from './achievements';
 import {
   ENEMY_META,
   ENEMY_TYPES,
@@ -24,7 +32,9 @@ import {
 } from './config';
 import { OrbitalInvadersGame } from './game';
 import { DRONE_BIT_SPRITE, ENEMY_SPRITES, TURRET_SPRITE, type SpriteGrid } from './sprites';
+import { applyImportedGameState, exportSaveCode, parseImportSaveCode } from './storage';
 import type {
+  AchievementDef,
   BuyMode,
   GameState,
   HudSnapshot,
@@ -52,6 +62,7 @@ const uiSectorPill = mustGetEl<HTMLElement>('ui-sector-pill');
 const uiWave = mustGetEl<HTMLElement>('ui-wave');
 const uiTotalWave = mustGetEl<HTMLElement>('ui-total-wave');
 const uiHoldPill = mustGetEl<HTMLButtonElement>('ui-hold-pill');
+const uiSupplyPill = mustGetEl<HTMLElement>('ui-supply-pill');
 const uiOcWrap = mustGetEl<HTMLElement>('ui-oc-wrap');
 const uiOc = mustGetEl<HTMLElement>('ui-oc');
 const uiCredits = mustGetEl<HTMLElement>('ui-credits');
@@ -92,6 +103,37 @@ const btnDmLab = mustGetEl<HTMLButtonElement>('btn-dm-lab');
 const btnCloseDm = mustGetEl<HTMLButtonElement>('btn-close-dm');
 const btnModules = mustGetEl<HTMLButtonElement>('btn-modules');
 const btnCloseModules = mustGetEl<HTMLButtonElement>('btn-close-modules');
+const btnAchievements = mustGetEl<HTMLButtonElement>('btn-achievements');
+const btnCloseAch = mustGetEl<HTMLButtonElement>('btn-close-ach');
+const achModalEl = mustGetEl<HTMLElement>('ach-modal');
+const achRankBannerEl = mustGetEl<HTMLElement>('ach-rank-banner');
+const achBonusSummaryEl = mustGetEl<HTMLElement>('ach-bonus-summary');
+const achGridEl = mustGetEl<HTMLElement>('ach-grid');
+const achToastEl = mustGetEl<HTMLElement>('achievement-toast');
+const btnSettings = mustGetEl<HTMLButtonElement>('btn-settings');
+const btnCloseSettings = mustGetEl<HTMLButtonElement>('btn-close-settings');
+const settingsModalEl = mustGetEl<HTMLElement>('settings-modal');
+const btnModalSfx = mustGetEl<HTMLButtonElement>('btn-modal-sfx');
+const btnModalBgm = mustGetEl<HTMLButtonElement>('btn-modal-bgm');
+const btnModalReset = mustGetEl<HTMLButtonElement>('btn-modal-reset');
+const btnExportCopy = mustGetEl<HTMLButtonElement>('btn-export-copy');
+const btnExportFile = mustGetEl<HTMLButtonElement>('btn-export-file');
+const exportFeedbackEl = mustGetEl<HTMLElement>('export-feedback');
+const importCodeInput = mustGetEl<HTMLTextAreaElement>('import-code-input');
+const btnImportCheck = mustGetEl<HTMLButtonElement>('btn-import-check');
+const btnImportFile = mustGetEl<HTMLButtonElement>('btn-import-file');
+const importFileInput = mustGetEl<HTMLInputElement>('import-file-input');
+const importErrorEl = mustGetEl<HTMLElement>('import-error');
+const importPreviewEl = mustGetEl<HTMLElement>('import-preview');
+const importCompareEl = mustGetEl<HTMLElement>('import-compare');
+const importWarnEl = mustGetEl<HTMLElement>('import-warn');
+const btnImportApply = mustGetEl<HTMLButtonElement>('btn-import-apply');
+const btnImportCancel = mustGetEl<HTMLButtonElement>('btn-import-cancel');
+const dockAch = mustGetEl<HTMLButtonElement>('dock-ach');
+const dockModules = mustGetEl<HTMLButtonElement>('dock-modules');
+const dockDm = mustGetEl<HTMLButtonElement>('dock-dm');
+const dockCodex = mustGetEl<HTMLButtonElement>('dock-codex');
+const dockStats = mustGetEl<HTMLButtonElement>('dock-stats');
 const btnSfx = mustGetEl<HTMLButtonElement>('btn-sfx');
 const btnBgm = mustGetEl<HTMLButtonElement>('btn-bgm');
 const btnReset = mustGetEl<HTMLButtonElement>('btn-reset');
@@ -119,9 +161,15 @@ let isStatsOpen = false;
 let isCodexOpen = false;
 let isDmOpen = false;
 let isModulesOpen = false;
+let isAchOpen = false;
+let isSettingsOpen = false;
+let pendingImportState: GameState | null = null;
 let latestHud: HudSnapshot | null = null;
 let latestState: GameState | null = null;
 let lastCodexSignature = '';
+let lastAchSignature = '';
+const achToastQueue: AchievementDef[] = [];
+let achToastTimer: number | null = null;
 const researchButtons = {} as Record<ResearchId, HTMLButtonElement>;
 const moduleUi = {} as Record<
   ModuleId,
@@ -269,7 +317,7 @@ function renderStatsModal(hud: HudSnapshot): void {
     <div class="data-card">
       <div class="data-card-title">敵艦隊（S${hud.sector}-W${hud.localWave} / 通算W${hud.wave}）</div>
       <div class="data-row"><span>スカウト / ストライカー / コマンダー</span><strong>${formatNumber(st.enemyHp.scout)} / ${formatNumber(st.enemyHp.striker)} / ${formatNumber(st.enemyHp.commander)}</strong></div>
-      <div class="data-row"><span>イージス / スプリッター / スナイパー / CIWS迎撃</span><strong>${formatNumber(st.enemyHp.aegis)} / ${formatNumber(st.enemyHp.splitter)} / ${formatNumber(st.enemyHp.sniper)} / ${formatNumber(st.enemyHp.interceptor)}</strong></div>
+      <div class="data-row"><span>イージス / スプリッター / スナイパー / CIWS / ハイジャッカー</span><strong>${formatNumber(st.enemyHp.aegis)} / ${formatNumber(st.enemyHp.splitter)} / ${formatNumber(st.enemyHp.sniper)} / ${formatNumber(st.enemyHp.interceptor)} / ${formatNumber(st.enemyHp.hacker)}</strong></div>
       <div class="data-row"><span>輸送UFO（レアボーナス）</span><strong>HP ${formatNumber(st.enemyHp.ufo)} / +${formatNumber(st.enemyReward.ufo)} CR</strong></div>
       <div class="data-row"><span>小ボス(10W) / 中ボス(50W) / 大ボス(100W)</span><strong>${formatNumber(st.enemyHp.miniBossBuster)} / ${formatNumber(st.enemyHp.midBoss)} / ${formatNumber(st.enemyHp.grandBoss)}</strong></div>
     </div>
@@ -279,7 +327,7 @@ function renderStatsModal(hud: HudSnapshot): void {
       <div class="data-row"><span>通常弾（耐久 / 威力 / T1撃墜目安）</span><strong>HP ${formatNumber(st.enemyBulletHpNormal)} / 威力 ${formatNumber(st.enemyBulletDmgNormal)} / T1約 ${hitsNormal} 発</strong></div>
       <div class="data-row"><span>ボス弾（耐久 / 威力 / T1撃墜目安）</span><strong>HP ${formatNumber(st.enemyBulletHpBoss)} / 威力 ${formatNumber(st.enemyBulletDmgBoss)} / T1約 ${hitsBoss} 発</strong></div>
       <div class="data-row"><span>特殊弾ギミック</span><strong>狙い撃ち・2連バースト・分裂クラスター・超高威力レールガン・重ミサイル（ドローン優先迎撃）</strong></div>
-      <div class="data-row"><span>敵・ボス固有特性</span><strong>イージス20%軽減 / コマンダー射撃+18%加速 / ボス多弾ヒット減衰・固有障壁＆重力波</strong></div>
+      <div class="data-row"><span>敵・ボス固有特性</span><strong>イージス20%軽減 / コマンダー戦術号令(ATK/DEF/SPD・撃破で指揮崩壊) / ハイジャッカー4種ハック / ボス多弾減衰</strong></div>
     </div>
   `;
 }
@@ -660,13 +708,125 @@ function renderModuleModal(hud: HudSnapshot, state: GameState): void {
   }
 }
 
+const BONUS_KIND_COLORS: Record<AchievementDef['bonusKind'], string> = {
+  power: '#fb7185',
+  credit: '#facc15',
+  drop: '#38bdf8',
+  dm: '#c084fc',
+  defense: '#34d399'
+};
+
+function renderAchModal(state: GameState): void {
+  const sig = JSON.stringify({
+    a: state.achievements,
+    hw: state.highestWave,
+    sc: state.highestSectorCleared,
+    st: state.achievementStats,
+    c: state.codex.maxCannonTier,
+    d: state.codex.maxDroneTier,
+    s: state.codex.maxShieldTier,
+    dm: state.totalDarkMatter
+  });
+  if (sig === lastAchSignature) return;
+  lastAchSignature = sig;
+
+  const unlockedSet = new Set(state.achievements);
+  const count = state.achievements.length;
+  const total = ACHIEVEMENT_DEFS.length;
+  const rank = getCommanderRank(count);
+  const nextRank = COMMANDER_RANKS.find((r) => r.level === rank.level + 1) ?? null;
+  const mults = getAchievementMultipliers(state.achievements);
+
+  const pctToNext =
+    rank.nextCount !== null
+      ? Math.max(0, Math.min(100, ((count - rank.minCount) / Math.max(1, rank.nextCount - rank.minCount)) * 100))
+      : 100;
+
+  achRankBannerEl.innerHTML = `
+    <div class="ach-rank-main">
+      <div class="ach-rank-badge" style="--rank-color:${rank.color}">${rank.enTitle}</div>
+      <div class="ach-rank-title" style="color:${rank.color}">${rank.title}</div>
+      <div class="ach-rank-sub">
+        ${
+          rank.nextCount !== null && nextRank
+            ? `次の昇格「${nextRank.title}」まであと <strong>${rank.nextCount - count}</strong> 勲章`
+            : '最高位「伝説の星間元帥」に到達！'
+        }
+      </div>
+    </div>
+    <div class="ach-rank-progress">
+      <div class="ach-rank-count"><strong>${count}</strong> / ${total}</div>
+      <div class="progress-bar"><div class="progress-fill ach-rank-fill" style="width:${pctToNext}%;background:${rank.color}"></div></div>
+    </div>
+  `;
+
+  achBonusSummaryEl.innerHTML = `
+    <span>全火力: <strong>+${Math.round((mults.powerMult - 1) * 100)}%</strong></span>
+    <span>獲得CR: <strong>+${Math.round((mults.creditMult - 1) * 100)}%</strong></span>
+    <span>素材ドロップ: <strong>+${Math.round((mults.dropMult - 1) * 100)}%</strong></span>
+    <span>転生DM: <strong>+${Math.round((mults.dmMult - 1) * 100)}%</strong></span>
+    <span>防衛・装甲: <strong>+${Math.round((mults.defenseMult - 1) * 100)}%</strong></span>
+  `;
+
+  achGridEl.innerHTML = ACHIEVEMENT_DEFS.map((def) => {
+    const unlocked = unlockedSet.has(def.id);
+    const kindLabel = BONUS_KIND_LABELS[def.bonusKind];
+    const kindColor = BONUS_KIND_COLORS[def.bonusKind];
+    return `
+      <div class="ach-card ${unlocked ? 'is-unlocked' : ''}" style="--ach-color:${kindColor}">
+        <div class="ach-card-head">
+          <span class="ach-card-title">${unlocked ? '🎖 ' : '🔒 '}${def.name}</span>
+          <span class="ach-bonus-pill">${kindLabel} +${Math.round(def.bonusValue * 100)}%</span>
+        </div>
+        <div class="ach-card-desc">${def.desc}</div>
+        <div class="ach-card-foot">
+          <span class="ach-prog">${unlocked ? '獲得済み' : '未達成'}</span>
+          <span class="ach-status">${unlocked ? 'UNLOCKED' : 'LOCKED'}</span>
+        </div>
+      </div>
+    `;
+  }).join('');
+}
+
+function showAchievementToast(def: AchievementDef): void {
+  achToastQueue.push(def);
+  if (achToastTimer !== null) return;
+  const pump = (): void => {
+    const next = achToastQueue.shift();
+    if (!next) {
+      achToastEl.classList.add('hidden');
+      achToastTimer = null;
+      return;
+    }
+    const kindLabel = BONUS_KIND_LABELS[next.bonusKind];
+    const kindColor = BONUS_KIND_COLORS[next.bonusKind];
+    achToastEl.innerHTML = `
+      <div class="ach-toast-icon">🎖</div>
+      <div class="ach-toast-body">
+        <div class="ach-toast-kicker">戦功達成！</div>
+        <div class="ach-toast-title">${next.name}</div>
+        <div class="ach-toast-bonus" style="color:${kindColor}">${kindLabel} +${Math.round(next.bonusValue * 100)}%（永続）</div>
+      </div>
+    `;
+    achToastEl.classList.remove('hidden');
+    achToastTimer = window.setTimeout(() => {
+      achToastEl.classList.add('hidden');
+      window.setTimeout(pump, 260);
+    }, 3600);
+  };
+  pump();
+}
+
 function setStatsOpen(open: boolean): void {
   if (open && isCodexOpen) setCodexOpen(false);
   if (open && isDmOpen) setDmOpen(false);
   if (open && isModulesOpen) setModulesOpen(false);
+  if (open && isAchOpen) setAchOpen(false);
+  if (open && isSettingsOpen) setSettingsOpen(false);
   isStatsOpen = open;
   statsModalEl.classList.toggle('hidden', !open);
   btnStatsModal.classList.toggle('is-active', open);
+  dockStats.classList.toggle('is-active', open);
   if (open && latestHud) {
     renderStatsModal(latestHud);
   }
@@ -676,9 +836,12 @@ function setCodexOpen(open: boolean): void {
   if (open && isStatsOpen) setStatsOpen(false);
   if (open && isDmOpen) setDmOpen(false);
   if (open && isModulesOpen) setModulesOpen(false);
+  if (open && isAchOpen) setAchOpen(false);
+  if (open && isSettingsOpen) setSettingsOpen(false);
   isCodexOpen = open;
   codexModalEl.classList.toggle('hidden', !open);
   btnCodex.classList.toggle('is-active', open);
+  dockCodex.classList.toggle('is-active', open);
   if (open && latestHud && latestState) {
     lastCodexSignature = '';
     renderCodexModal(latestHud, latestState);
@@ -689,9 +852,12 @@ function setDmOpen(open: boolean): void {
   if (open && isStatsOpen) setStatsOpen(false);
   if (open && isCodexOpen) setCodexOpen(false);
   if (open && isModulesOpen) setModulesOpen(false);
+  if (open && isAchOpen) setAchOpen(false);
+  if (open && isSettingsOpen) setSettingsOpen(false);
   isDmOpen = open;
   dmModalEl.classList.toggle('hidden', !open);
   btnDmLab.classList.toggle('is-active', open);
+  dockDm.classList.toggle('is-active', open);
   if (open && latestHud && latestState) {
     renderDmModal(latestHud, latestState);
   }
@@ -701,11 +867,52 @@ function setModulesOpen(open: boolean): void {
   if (open && isStatsOpen) setStatsOpen(false);
   if (open && isCodexOpen) setCodexOpen(false);
   if (open && isDmOpen) setDmOpen(false);
+  if (open && isAchOpen) setAchOpen(false);
+  if (open && isSettingsOpen) setSettingsOpen(false);
   isModulesOpen = open;
   moduleModalEl.classList.toggle('hidden', !open);
   btnModules.classList.toggle('is-active', open);
+  dockModules.classList.toggle('is-active', open);
   if (open && latestHud && latestState) {
     renderModuleModal(latestHud, latestState);
+  }
+}
+
+function setAchOpen(open: boolean): void {
+  if (open && isStatsOpen) setStatsOpen(false);
+  if (open && isCodexOpen) setCodexOpen(false);
+  if (open && isDmOpen) setDmOpen(false);
+  if (open && isModulesOpen) setModulesOpen(false);
+  if (open && isSettingsOpen) setSettingsOpen(false);
+  isAchOpen = open;
+  achModalEl.classList.toggle('hidden', !open);
+  btnAchievements.classList.toggle('is-active', open);
+  dockAch.classList.toggle('is-active', open);
+  if (open && latestState) {
+    lastAchSignature = '';
+    renderAchModal(latestState);
+  }
+}
+
+function clearImportPreview(): void {
+  pendingImportState = null;
+  importPreviewEl.classList.add('hidden');
+  importErrorEl.classList.add('hidden');
+  importWarnEl.classList.add('hidden');
+}
+
+function setSettingsOpen(open: boolean): void {
+  if (open && isStatsOpen) setStatsOpen(false);
+  if (open && isCodexOpen) setCodexOpen(false);
+  if (open && isDmOpen) setDmOpen(false);
+  if (open && isModulesOpen) setModulesOpen(false);
+  if (open && isAchOpen) setAchOpen(false);
+  isSettingsOpen = open;
+  settingsModalEl.classList.toggle('hidden', !open);
+  btnSettings.classList.toggle('is-active', open);
+  if (!open) {
+    exportFeedbackEl.classList.add('hidden');
+    clearImportPreview();
   }
 }
 
@@ -733,15 +940,35 @@ moduleModalEl.addEventListener('click', (e) => {
   if (e.target === moduleModalEl) setModulesOpen(false);
 });
 
+btnAchievements.addEventListener('click', () => setAchOpen(!isAchOpen));
+btnCloseAch.addEventListener('click', () => setAchOpen(false));
+achModalEl.addEventListener('click', (e) => {
+  if (e.target === achModalEl) setAchOpen(false);
+});
+
+btnSettings.addEventListener('click', () => setSettingsOpen(!isSettingsOpen));
+btnCloseSettings.addEventListener('click', () => setSettingsOpen(false));
+settingsModalEl.addEventListener('click', (e) => {
+  if (e.target === settingsModalEl) setSettingsOpen(false);
+});
+
+dockAch.addEventListener('click', () => setAchOpen(!isAchOpen));
+dockModules.addEventListener('click', () => setModulesOpen(!isModulesOpen));
+dockDm.addEventListener('click', () => setDmOpen(!isDmOpen));
+dockCodex.addEventListener('click', () => setCodexOpen(!isCodexOpen));
+dockStats.addEventListener('click', () => setStatsOpen(!isStatsOpen));
+
 window.addEventListener('keydown', (e) => {
   if (e.key === 'Escape') {
     if (isStatsOpen) setStatsOpen(false);
     if (isCodexOpen) setCodexOpen(false);
     if (isDmOpen) setDmOpen(false);
     if (isModulesOpen) setModulesOpen(false);
+    if (isAchOpen) setAchOpen(false);
+    if (isSettingsOpen) setSettingsOpen(false);
     return;
   }
-  const anyModalOpen = isStatsOpen || isCodexOpen || isDmOpen || isModulesOpen;
+  const anyModalOpen = isStatsOpen || isCodexOpen || isDmOpen || isModulesOpen || isAchOpen || isSettingsOpen;
   if (anyModalOpen) return;
   if (e.code === 'Space' && !e.repeat) {
     e.preventDefault();
@@ -876,6 +1103,8 @@ function renderHud(hud: HudSnapshot, state: GameState): void {
   uiDps.textContent = formatNumber(hud.dps);
   btnSfx.textContent = hud.sfx ? 'SE: ON' : 'SE: OFF';
   btnSfx.classList.toggle('is-active', hud.sfx);
+  btnModalSfx.textContent = btnSfx.textContent;
+  btnModalSfx.classList.toggle('is-active', hud.sfx);
   btnBgm.textContent = !hud.bgm
     ? 'BGM: OFF'
     : hud.bgmVolume < 0.5
@@ -884,6 +1113,8 @@ function renderHud(hud: HudSnapshot, state: GameState): void {
         ? 'BGM: 中'
         : 'BGM: 大';
   btnBgm.classList.toggle('is-active', hud.bgm);
+  btnModalBgm.textContent = btnBgm.textContent;
+  btnModalBgm.classList.toggle('is-active', hud.bgm);
 
   uiMatAlloy.textContent = formatNumber(hud.materials.alloy);
   uiMatQuantum.textContent = formatNumber(hud.materials.quantum);
@@ -909,9 +1140,23 @@ function renderHud(hud: HudSnapshot, state: GameState): void {
   if (isModulesOpen) {
     renderModuleModal(hud, state);
   }
+  if (isAchOpen) {
+    renderAchModal(state);
+  }
+
+  btnAchievements.textContent = `戦功 ${hud.achievementsUnlockedCount}/${hud.achievementsTotalCount}`;
+  btnAchievements.title = `艦隊司令ランク: ${hud.commanderRankTitle}`;
+  if (hud.activeSupplyEventLabel) {
+    uiSupplyPill.textContent = hud.activeSupplyEventLabel;
+    uiSupplyPill.classList.remove('hidden');
+  } else {
+    uiSupplyPill.classList.add('hidden');
+  }
 
   btnDmLab.classList.toggle('has-ready', hud.canAffordAnyResearch);
   btnModules.classList.toggle('has-ready', hud.canAffordAnyModule);
+  dockDm.classList.toggle('has-ready', hud.canAffordAnyResearch);
+  dockModules.classList.toggle('has-ready', hud.canAffordAnyModule);
 
   uiDmWrap.classList.toggle('hidden', hud.totalDarkMatter <= 0 && hud.darkMatter <= 0);
   if (hud.totalDarkMatter > 0 || hud.darkMatter > 0) {
@@ -1081,7 +1326,7 @@ function formatDurationJa(sec: number): string {
 }
 
 function showOfflineModal(report: OfflineRewardReport): void {
-  const cappedNote = report.elapsedSec > report.cappedSec ? '（最大24時間分まで集計）' : '';
+  const cappedNote = report.elapsedSec > report.cappedSec ? '（最大8時間分まで集計）' : '';
   offlineSubEl.textContent = `不在時間：${formatDurationJa(report.cappedSec)}${cappedNote}`;
   offlineBodyEl.innerHTML = `
     <div class="data-row"><span>推定迎撃数</span><strong>${formatNumber(report.estimatedKills)} 機</strong></div>
@@ -1100,7 +1345,7 @@ offlineModalEl.addEventListener('click', (e) => {
   if (e.target === offlineModalEl) offlineModalEl.classList.add('hidden');
 });
 
-const game = new OrbitalInvadersGame(canvas, canvasWrap, renderHud, showOfflineModal);
+const game = new OrbitalInvadersGame(canvas, canvasWrap, renderHud, showOfflineModal, showAchievementToast);
 
 for (const def of UPGRADE_DEFS) {
   upgradeButtons[def.id].addEventListener('click', () => game.purchaseUpgrade(def.id, buyMode));
@@ -1113,11 +1358,26 @@ for (const def of MODULE_DEFS) {
   moduleUi[def.id].upgBtn.addEventListener('click', () => game.upgradeModule(def.id));
 }
 
-canvas.addEventListener('pointermove', (e) => game.handleCanvasPointerMove(e.clientX, e.clientY));
+canvas.addEventListener('pointermove', (e) =>
+  game.handleCanvasPointerMove(e.clientX, e.clientY, e.pointerType === 'touch')
+);
 canvas.addEventListener('pointerleave', () => game.handleCanvasPointerLeave());
 canvas.addEventListener('pointerdown', (e) => {
-  if (e.button === 0 || e.button === 2) {
+  if (e.pointerType === 'touch') {
+    canvas.setPointerCapture(e.pointerId);
+    game.handleCanvasTouchStart(e.clientX, e.clientY);
+  } else if (e.button === 0 || e.button === 2) {
     game.handleCanvasClick(e.clientX, e.clientY, e.button);
+  }
+});
+canvas.addEventListener('pointerup', (e) => {
+  if (e.pointerType === 'touch') {
+    game.handleCanvasTouchEnd();
+  }
+});
+canvas.addEventListener('pointercancel', (e) => {
+  if (e.pointerType === 'touch') {
+    game.handleCanvasPointerLeave();
   }
 });
 window.addEventListener('contextmenu', (e) => e.preventDefault());
@@ -1128,6 +1388,107 @@ btnPrestige.addEventListener('click', () => game.prestige());
 btnSfx.addEventListener('click', () => game.toggleSfx());
 btnBgm.addEventListener('click', () => game.cycleBgm());
 btnReset.addEventListener('click', () => game.reset());
+btnModalSfx.addEventListener('click', () => game.toggleSfx());
+btnModalBgm.addEventListener('click', () => game.cycleBgm());
+btnModalReset.addEventListener('click', () => {
+  setSettingsOpen(false);
+  game.reset();
+});
+
+// Save Export & Import handlers
+btnExportCopy.addEventListener('click', async () => {
+  const code = exportSaveCode(game.getStateSnapshot());
+  exportFeedbackEl.classList.remove('hidden');
+  try {
+    await navigator.clipboard.writeText(code);
+    exportFeedbackEl.textContent = '✓ 引き継ぎコードをクリップボードにコピーしました！';
+  } catch {
+    importCodeInput.value = code;
+    importCodeInput.focus();
+    importCodeInput.select();
+    exportFeedbackEl.textContent = '自動コピーできない環境のため、下の欄に出力しました（全選択済み・コピーしてください）。';
+  }
+});
+
+btnExportFile.addEventListener('click', () => {
+  const snap = game.getStateSnapshot();
+  const blob = new Blob([JSON.stringify(snap, null, 2)], { type: 'application/json' });
+  const url = URL.createObjectURL(blob);
+  const a = document.createElement('a');
+  const stamp = new Date().toISOString().slice(0, 10);
+  a.href = url;
+  a.download = `orbital-invaders-save-${stamp}.json`;
+  a.click();
+  URL.revokeObjectURL(url);
+  exportFeedbackEl.classList.remove('hidden');
+  exportFeedbackEl.textContent = '✓ JSONバックアップファイルを保存しました。';
+});
+
+function showImportCandidate(rawText: string): void {
+  clearImportPreview();
+  const result = parseImportSaveCode(rawText);
+  if (!result.ok) {
+    importErrorEl.textContent = result.error;
+    importErrorEl.classList.remove('hidden');
+    return;
+  }
+  const next = result.state;
+  const cur = game.getStateSnapshot();
+  pendingImportState = next;
+  const savedLabel = result.savedAt ? new Date(result.savedAt).toLocaleString('ja-JP') : '不明';
+
+  importCompareEl.innerHTML = `
+    <div class="import-col">
+      <strong>現在の端末データ</strong>
+      <span>最高到達: W${cur.highestWave} (現在 W${cur.wave})</span>
+      <span>累計DM: ${formatNumber(cur.totalDarkMatter)} / CR: ${formatNumber(cur.credits)}</span>
+      <span>戦功: ${cur.achievements.length} / ${ACHIEVEMENT_DEFS.length}</span>
+    </div>
+    <div class="import-col">
+      <strong>読み込むデータ</strong>
+      <span>最高到達: W${next.highestWave} (現在 W${next.wave})</span>
+      <span>累計DM: ${formatNumber(next.totalDarkMatter)} / CR: ${formatNumber(next.credits)}</span>
+      <span>戦功: ${next.achievements.length} / ${ACHIEVEMENT_DEFS.length}（保存: ${savedLabel}）</span>
+    </div>
+  `;
+
+  const isLower =
+    next.highestWave < cur.highestWave ||
+    next.totalDarkMatter < cur.totalDarkMatter ||
+    next.achievements.length < cur.achievements.length;
+  importWarnEl.classList.toggle('hidden', !isLower);
+  importPreviewEl.classList.remove('hidden');
+}
+
+btnImportCheck.addEventListener('click', () => showImportCandidate(importCodeInput.value));
+btnImportFile.addEventListener('click', () => importFileInput.click());
+importFileInput.addEventListener('change', () => {
+  const file = importFileInput.files?.[0];
+  if (!file) return;
+  const reader = new FileReader();
+  reader.onload = () => {
+    const text = typeof reader.result === 'string' ? reader.result : '';
+    importCodeInput.value = text;
+    showImportCandidate(text);
+  };
+  reader.readAsText(file);
+  importFileInput.value = '';
+});
+
+btnImportCancel.addEventListener('click', () => clearImportPreview());
+btnImportApply.addEventListener('click', () => {
+  if (!pendingImportState) return;
+  applyImportedGameState(pendingImportState);
+  window.location.reload();
+});
+
+if (import.meta.env.PROD && 'serviceWorker' in navigator) {
+  window.addEventListener('load', () => {
+    navigator.serviceWorker.register('./sw.js').catch(() => {
+      // Ignore SW registration failures on restricted origins
+    });
+  });
+}
 
 const unlockOnce = (): void => {
   game.unlockAudio();

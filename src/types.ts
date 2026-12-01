@@ -6,6 +6,7 @@ export type EnemyType =
   | 'splitter'
   | 'sniper'
   | 'interceptor'
+  | 'hacker'
   | 'ufo'
   | 'miniBossAssault'
   | 'miniBossCarrier'
@@ -16,6 +17,56 @@ export type EnemyType =
 export type BossTier = 'mini' | 'mid' | 'grand';
 
 export type AnomalyKind = 'warp' | 'giant' | 'clone';
+
+export type HackMode = 'power' | 'speed' | 'armor' | 'shutdown';
+
+export type CommandOrderKind = 'atk' | 'def' | 'spd';
+
+export type AchievementBonusKind = 'power' | 'credit' | 'drop' | 'dm' | 'defense';
+
+export type SupplyEventKind = 'meteor' | 'goldUfo' | 'resonance';
+
+export interface AchievementStats {
+  totalPrestiges: number;
+  totalRescues: number;
+  maxBeamVaporized: number;
+  totalSupplyEvents: number;
+  totalMeteorsDestroyed: number;
+}
+
+export interface AchievementDef {
+  id: string;
+  name: string;
+  desc: string;
+  bonusKind: AchievementBonusKind;
+  bonusValue: number;
+  check: (state: GameState) => boolean;
+}
+
+export interface MeteorEntity {
+  x: number;
+  y: number;
+  vx: number;
+  vy: number;
+  r: number;
+  hp: number;
+  maxHp: number;
+  reward: number;
+  rot: number;
+  rotSpeed: number;
+  hitFlash: number;
+}
+
+export interface ResonanceZone {
+  x: number;
+  y: number;
+  w: number;
+  h: number;
+  vx: number;
+  timer: number;
+  duration: number;
+  overclockAdded: number;
+}
 
 export type FormationId =
   | 'grid'
@@ -51,6 +102,7 @@ export type UpgradeId =
   | 'damage'
   | 'fireRate'
   | 'multishot'
+  | 'manualCannon'
   | 'drones'
   | 'droneIntercept'
   | 'droneArmor'
@@ -100,6 +152,7 @@ export interface UpgradeLevels {
   damage: number;
   fireRate: number;
   multishot: number;
+  manualCannon: number;
   drones: number;
   droneIntercept: number;
   droneArmor: number;
@@ -119,6 +172,8 @@ export interface CodexData {
 
 export interface GameState {
   codex: CodexData;
+  achievements: string[];
+  achievementStats: AchievementStats;
   credits: number;
   wave: number;
   highestWave: number;
@@ -224,6 +279,15 @@ export interface Enemy {
   anomalyTimer?: number;
   anomalyCloned?: boolean;
   interceptCooldown?: number;
+  hackCooldown?: number;
+  hackCastTimer?: number;
+  hackCastDuration?: number;
+  hackTargetDroneIdx?: number;
+  hackMode?: HackMode;
+  hackHoldTimer?: number;
+  commandBuff?: CommandOrderKind;
+  commandBuffTimer?: number;
+  commandSource?: Enemy | null;
 }
 
 export interface DroneUnit {
@@ -235,6 +299,10 @@ export interface DroneUnit {
   respawnTimer: number;
   fireTimer: number;
   hitFlash: number;
+  hackedBy?: Enemy | null;
+  hackMode?: HackMode;
+  hackFireTimer?: number;
+  boostTimer?: number;
 }
 
 export interface DefenseLayer {
@@ -429,6 +497,11 @@ export interface HudSnapshot {
   moduleCooldownMax: number;
   modulePassiveChance: number;
   moduleProcFlash: number;
+  achievementsUnlockedCount: number;
+  achievementsTotalCount: number;
+  commanderRankTitle: string;
+  commanderRankColor: string;
+  activeSupplyEventLabel: string | null;
   pendingDarkMatter: number;
   waveBanner: string;
   cannonTier: number;

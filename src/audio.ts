@@ -778,4 +778,18 @@ export class SoundEngine {
   public playMissileLaunch(): void {
     this.playTone(390, 0.12, 'triangle', 0.055);
   }
+
+  public playAchievementFanfare(): void {
+    const notes = [523.25, 659.25, 783.99, 1046.5];
+    notes.forEach((f, idx) => {
+      this.playNote(f, idx === 3 ? 0.32 : 0.11, 'triangle', 0.22, idx * 0.085);
+    });
+  }
+
+  public playSupplyEvent(): void {
+    const notes = [587.33, 880, 1174.66];
+    notes.forEach((f, idx) => {
+      this.playNote(f, 0.16, 'sine', 0.2, idx * 0.09);
+    });
+  }
 }
