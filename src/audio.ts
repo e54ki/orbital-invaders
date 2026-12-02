@@ -2,18 +2,18 @@ export type BgmMode = 'normal' | 'chill' | 'boss' | 'overclock';
 
 const SECTOR_KEY_OFFSETS = [0, 2, 5, -2, 3] as const;
 
-// 8-bar Epic Space Battle (A Minor / Heroic Sci-Fi Orchestra) chord progressions in MIDI offsets relative to A
+// 8-bar Heroic Major Space Opera Battle (C Major + bVII->I Starfleet Fanfare!) in MIDI offsets relative to A
 const NORMAL_CHORDS: readonly (readonly number[])[] = [
-  // Section A: Fleet Launch — Am -> F -> C -> G (Classic Heroic Space Opera)
-  [0, 3, 7, 12], // Am
-  [-4, 0, 3, 8], // Fmaj7
-  [-9, -5, -2, 3], // Cadd9
-  [-2, 2, 5, 10], // Gsus4 -> G
-  // Section B: Deep Space Charge — Dm -> Am -> F -> E7
-  [-7, -4, 0, 5], // Dm7
-  [0, 3, 7, 12], // Am
-  [-4, 0, 3, 8], // Fmaj7
-  [-5, -1, 2, 7] // E7 -> resolves heroically into Am
+  // Section A: Starfleet Launch — C -> G -> Am7 -> Fmaj7 (Bright Heroic Space Anthem)
+  [3, 7, 10, 15], // C major
+  [-2, 2, 5, 10], // G major
+  [0, 3, 7, 10], // Am7
+  [-4, 0, 3, 7], // Fmaj7
+  // Section B: Galactic Charge — Bb -> C -> F -> Gsus4 (Classic Sci-Fi Heroic Lift!)
+  [1, 5, 8, 13], // Bb major (bVII space adventure lift!)
+  [3, 7, 10, 15], // C major (triumphant resolution)
+  [-4, 0, 3, 8], // F major
+  [-2, 3, 5, 10] // G7sus4 -> bright turnaround into C
 ];
 
 const BOSS_CHORDS: readonly (readonly number[])[] = [
@@ -29,27 +29,27 @@ const BOSS_CHORDS: readonly (readonly number[])[] = [
   [-5, -1, 2, 7]
 ];
 
-const NORMAL_BASS = [0, -4, -9, -2, -7, 0, -4, -5] as const;
+const NORMAL_BASS = [3, -2, 0, -4, 1, 3, -4, -2] as const;
 const BOSS_BASS = [0, -4, -7, -5, 0, 1, -4, -5] as const;
 
-// 128-step (8-bar, 16th-note) Heroic Space Battle Brass/Horn Lead (semitones from A4 = MIDI 69)
+// 128-step (8-bar, 16th-note) Bright Heroic Space Fanfare Lead (semitones from A4 = MIDI 69; C5 = +3)
 const NORMAL_LEAD: readonly (number | null)[] = [
-  // Bar 1 (Am — bold heroic brass fanfare)
-  0, null, null, null, 7, null, null, 5, 3, null, null, null, 7, null, 12, null,
-  // Bar 2 (F — soaring sustained fifths)
-  8, null, null, null, 12, null, 10, null, 8, null, 7, null, 5, null, null, null,
-  // Bar 3 (C — bright orbital ascent)
-  3, null, null, null, 7, null, 10, null, 12, null, null, 14, 15, null, 12, null,
-  // Bar 4 (G — triumphant cadence)
-  14, null, null, null, 12, null, 10, null, 7, null, null, null, null, null, 5, 7,
-  // Bar 5 (Dm — dramatic B-section swell)
-  10, null, null, null, 12, null, 14, null, 17, null, null, 15, 14, null, 12, null,
-  // Bar 6 (Am — heroic leap)
-  12, null, null, null, 15, null, 14, null, 12, null, 10, null, 7, null, null, null,
-  // Bar 7 (F — climax high brass)
-  12, null, 14, null, 15, null, 17, null, 19, null, null, 17, 15, null, 14, null,
-  // Bar 8 (E7 — dramatic turnaround into Bar 1)
-  16, null, null, null, 15, null, 14, null, 11, null, 12, null, 14, null, 16, null
+  // Bar 1 (C — bright heroic fifth leap C -> G -> E -> G -> C!)
+  3, null, null, null, 10, null, 7, null, 10, null, 12, null, 15, null, null, null,
+  // Bar 2 (G — soaring triumphant answer D -> B -> G -> A -> B)
+  14, null, null, 12, 10, null, 7, null, 5, null, 7, null, 10, null, 14, null,
+  // Bar 3 (Am7 — adventurous sweep C -> E -> G -> E -> C)
+  15, null, null, 14, 12, null, 10, null, 7, null, 10, null, 12, null, null, null,
+  // Bar 4 (Fmaj7 — hopeful lift A -> C -> E -> D -> C)
+  8, null, 10, null, 12, null, 15, null, 14, null, 12, null, 10, null, 7, null,
+  // Bar 5 (Bb — Star-Wars style space-adventure bVII fanfare!)
+  13, null, null, null, 10, null, 13, null, 17, null, null, 15, 13, null, 10, null,
+  // Bar 6 (C — glorious major resolution!)
+  15, null, null, null, 19, null, 15, null, 12, null, 15, null, 19, null, null, null,
+  // Bar 7 (F — soaring high sky climax)
+  20, null, 19, null, 17, null, 15, null, 12, null, 15, null, 17, null, 19, null,
+  // Bar 8 (Gsus4 -> G — energetic turnaround back to C!)
+  17, null, null, 15, 14, null, 10, null, 12, null, 14, null, 17, null, 14, null
 ];
 
 const BOSS_LEAD: readonly (number | null)[] = [
@@ -218,15 +218,15 @@ export class SoundEngine {
   }
 
   private getTargetFilterFreq(): number {
-    if (this.bgmMode === 'chill') return 2200;
+    if (this.bgmMode === 'chill') return 2600;
     if (this.bgmMode === 'boss') return 7200;
-    if (this.bgmMode === 'overclock') return 6800;
-    return 5600;
+    if (this.bgmMode === 'overclock') return 7400;
+    return 6400;
   }
 
   private getStepDurationSec(): number {
     const bpm =
-      this.bgmMode === 'overclock' ? 142 : this.bgmMode === 'boss' ? 136 : this.bgmMode === 'chill' ? 104 : 124;
+      this.bgmMode === 'overclock' ? 148 : this.bgmMode === 'boss' ? 140 : this.bgmMode === 'chill' ? 114 : 134;
     return 60 / bpm / 4; // 16th note
   }
 
