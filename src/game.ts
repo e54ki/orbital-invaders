@@ -223,6 +223,13 @@ export class OrbitalInvadersGame {
   private achCheckTick = 0;
   private onAchievementUnlock?: (def: AchievementDef) => void;
 
+  // Wave 1-10 non-blocking tutorial trackers
+  private tutManualShots = 0;
+  private tutCollectedDrop = false;
+  private tutUsedBeam = false;
+  private tutUsedSnipe = false;
+  private tutUsedAutoOrBulk = false;
+
   // Touch long-press snipe state (tap = volley, hold 0.22s = instant snipe, drag = collect drops)
   private touchHoldActive = false;
   private touchHoldX = 0;
@@ -322,6 +329,115 @@ export class OrbitalInvadersGame {
     }
     if (newlyUnlocked > 0) {
       saveGameState(this.state);
+    }
+    this.evaluateTutorial();
+  }
+
+  public notifyTutorialBulkToggle(): void {
+    this.tutUsedAutoOrBulk = true;
+    this.evaluateTutorial();
+  }
+
+  public skipTutorial(): void {
+    this.state.tutorialSkipped = true;
+    saveGameState(this.state);
+    this.emitHud();
+  }
+
+  public restartTutorial(): void {
+    this.state.tutorialStep = 0;
+    this.state.tutorialSkipped = false;
+    this.tutManualShots = 0;
+    this.tutCollectedDrop = false;
+    this.tutUsedBeam = false;
+    this.tutUsedSnipe = false;
+    this.tutUsedAutoOrBulk = false;
+    saveGameState(this.state);
+    this.emitHud();
+  }
+
+  private evaluateTutorial(): void {
+    if (this.state.tutorialSkipped || this.state.tutorialStep >= 6) return;
+
+    let advanced = false;
+    // Allow advancing through already-met steps smoothly
+    for (let guard = 0; guard < 6; guard++) {
+      const step = this.state.tutorialStep;
+      if (step >= 6) break;
+
+      let met = false;
+      let rewardCr = 0;
+      let rewardAlloy = 0;
+      let rewardQuantum = 0;
+      let clearLabel = '';
+
+      if (step === 0) {
+        const upgradedBase = this.state.upgrades.damage > 1 || this.state.upgrades.fireRate > 1;
+        met = (this.tutManualShots >= 3 && upgradedBase) || this.state.highestWave >= 3;
+        rewardCr = 35;
+        clearLabel = 'MISSION 1 CLEAR! +35 CR';
+      } else if (step === 1) {
+        const hasDrone = this.state.droneTiers.reduce((a, b) => a + (b ?? 0), 0) >= 1;
+        met = hasDrone || this.tutCollectedDrop || this.state.highestWave >= 4;
+        rewardCr = 50;
+        rewardAlloy = 2;
+        clearLabel = 'MISSION 2 CLEAR! +50 CR / 装甲片×2';
+      } else if (step === 2) {
+        met = this.tutUsedBeam || this.state.highestWave >= 5;
+        rewardCr = 90;
+        clearLabel = 'MISSION 3 CLEAR! +90 CR';
+      } else if (step === 3) {
+        const expanded =
+          this.state.upgrades.multishot >= 1 ||
+          this.state.upgrades.shield > 1 ||
+          this.state.upgrades.creditAmp >= 1 ||
+          this.state.shieldTiers.reduce((a, b) => a + (b ?? 0), 0) >= 2;
+        met = this.tutUsedSnipe || expanded || this.state.highestWave >= 6;
+        rewardCr = 140;
+        rewardQuantum = 1;
+        clearLabel = 'MISSION 4 CLEAR! +140 CR / 量子コア×1';
+      } else if (step === 4) {
+        met = this.tutUsedAutoOrBulk || this.state.waveHold || this.state.highestWave >= 6;
+        rewardCr = 200;
+        clearLabel = 'MISSION 5 CLEAR! +200 CR';
+      } else if (step === 5) {
+        met = this.state.highestWave >= 11 || this.state.totalDarkMatter > 0;
+        rewardCr = 400;
+        rewardAlloy = 4;
+        rewardQuantum = 2;
+        clearLabel = 'TUTORIAL COMPLETE! +400 CR / 素材ボーナス';
+      }
+
+      if (!met) break;
+
+      this.state.tutorialStep = step + 1;
+      this.state.credits += rewardCr;
+      if (rewardAlloy > 0) {
+        this.state.materials.alloy += rewardAlloy;
+        this.state.codex.materialsFound.alloy += rewardAlloy;
+      }
+      if (rewardQuantum > 0) {
+        this.state.materials.quantum += rewardQuantum;
+        this.state.codex.materialsFound.quantum += rewardQuantum;
+      }
+      this.pushFloatText({
+        x: this.width / 2,
+        y: this.height * 0.3,
+        text: clearLabel,
+        color: '#fde047',
+        life: 2.0
+      });
+      if (step === 5) {
+        this.sound.playAchievementFanfare();
+      } else {
+        this.sound.playSupplyEvent();
+      }
+      advanced = true;
+    }
+
+    if (advanced) {
+      saveGameState(this.state);
+      this.emitHud();
     }
   }
 
@@ -824,6 +940,8 @@ export class OrbitalInvadersGame {
 
     this.addShake(isCrit ? 4.5 : 2.5, 0.1);
     this.sound.playSnipeShot(isCrit);
+    this.tutUsedSnipe = true;
+    this.evaluateTutorial();
   }
 
   public triggerOrbitalBeam(): void {
@@ -882,6 +1000,8 @@ export class OrbitalInvadersGame {
       }
     }
     this.sound.playOrbitalBeam();
+    this.tutUsedBeam = true;
+    this.evaluateTutorial();
     this.emitHud();
   }
 
@@ -959,6 +1079,7 @@ export class OrbitalInvadersGame {
 
     this.sound.playUpgrade();
     saveGameState(this.state);
+    this.evaluateTutorial();
     this.emitHud();
   }
 
@@ -1261,6 +1382,8 @@ export class OrbitalInvadersGame {
       });
     }
     this.sound.playTone(this.state.waveHold ? 420 : 580, 0.1, 'triangle', 0.05);
+    this.tutUsedAutoOrBulk = true;
+    this.evaluateTutorial();
     saveGameState(this.state);
     this.emitHud();
   }
@@ -1883,6 +2006,8 @@ export class OrbitalInvadersGame {
           ? 'rare'
           : 'common'
     );
+    this.tutCollectedDrop = true;
+    this.evaluateTutorial();
     this.saveDirty = true;
   }
 
@@ -2256,6 +2381,10 @@ export class OrbitalInvadersGame {
       });
     }
     this.sound.playPlayerShot(manualTarget !== null);
+    if (manualTarget !== null) {
+      this.tutManualShots += 1;
+      this.evaluateTutorial();
+    }
   }
 
   private countBulletsOfKind(kind: EnemyBulletKind): number {

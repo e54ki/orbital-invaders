@@ -179,6 +179,13 @@ const btnTitleSfx = mustGetEl<HTMLButtonElement>('btn-title-sfx');
 const btnTitleBgm = mustGetEl<HTMLButtonElement>('btn-title-bgm');
 const chkSkipTitle = mustGetEl<HTMLInputElement>('chk-skip-title');
 const btnBackTitle = mustGetEl<HTMLButtonElement>('btn-back-title');
+const btnRestartTutorial = mustGetEl<HTMLButtonElement>('btn-restart-tutorial');
+const tutorialBannerEl = mustGetEl<HTMLElement>('tutorial-banner');
+const tutStepBadgeEl = mustGetEl<HTMLElement>('tut-step-badge');
+const tutRewardBadgeEl = mustGetEl<HTMLElement>('tut-reward-badge');
+const tutTextEl = mustGetEl<HTMLElement>('tut-text');
+const btnTutSkip = mustGetEl<HTMLButtonElement>('btn-tut-skip');
+const canvasHintEl = mustGetEl<HTMLElement>('canvas-hint');
 
 const SKIP_TITLE_KEY = 'orbital_invaders_skip_title';
 const titleRenderer = new TitleBackgroundRenderer(titleCanvasEl);
@@ -325,6 +332,9 @@ function applyBuyMode(next: BuyMode): void {
   }
   if (latestHud && latestState) {
     renderHud(latestHud, latestState);
+  }
+  if (next !== 1) {
+    game.notifyTutorialBulkToggle();
   }
 }
 
@@ -1290,9 +1300,68 @@ function renderMergeButtons(
   }
 }
 
+const TUTORIAL_STEPS = [
+  {
+    badge: 'TUTORIAL 1/6 (W1)',
+    reward: '報酬 +35 CR',
+    pc: '自動砲撃で進行中！左クリックで援護砲撃(3回)＆右パネルの「プラズマ砲」か「連射」を強化しよう',
+    mobile: '自動砲撃で進行中！画面タップで援護砲撃(3回)＆下部「🔧強化」からプラズマ砲を強化しよう'
+  },
+  {
+    badge: 'TUTORIAL 2/6 (W2)',
+    reward: '報酬 +50 CR / 装甲片×2',
+    pc: '敵弾を迎撃する「迎撃ドローン」を1機配備しよう（落下素材はカーソル通過で回収！）',
+    mobile: '敵弾を迎撃する「迎撃ドローン」を1機配備しよう（落下素材は指でなぞって回収！）'
+  },
+  {
+    badge: 'TUTORIAL 3/6 (W3)',
+    reward: '報酬 +90 CR',
+    pc: '敵編隊が増えてきた！[Space] または「軌道レーザー発射」で一気に薙ぎ払おう',
+    mobile: '敵編隊が増えてきた！下部の「軌道レーザー発射」ボタンで一気に薙ぎ払おう'
+  },
+  {
+    badge: 'TUTORIAL 4/6 (W4)',
+    reward: '報酬 +140 CR / 量子コア×1',
+    pc: '重装甲の敵が出現！右クリックで即着弾スナイプ、または「マルチレーザー / 防衛ライン」を強化しよう',
+    mobile: '重装甲の敵が出現！画面長押しで即着弾スナイプ、または「🔧強化」で戦力を拡張しよう'
+  },
+  {
+    badge: 'TUTORIAL 5/6 (W5)',
+    reward: '報酬 +200 CR',
+    pc: '放置快適テク：厳しい時は上部「進行: 自動」で防衛周回！または強化倍率「+10 / MAX」を試してみよう',
+    mobile: '放置快適テク：厳しい時は上部「進行: 自動」で防衛周回！または強化倍率「+10 / MAX」を試してみよう'
+  },
+  {
+    badge: 'TUTORIAL 6/6 (W6〜W10)',
+    reward: '卒業報酬 +400 CR / 素材',
+    pc: '最終演習：Wave 10 の初小ボスを撃破して「ワープ転生（DM研究）」を解放しよう！',
+    mobile: '最終演習：Wave 10 の初小ボスを撃破して「ワープ転生（DM研究）」を解放しよう！'
+  }
+] as const;
+
+function renderTutorialBanner(state: GameState): void {
+  const active = !state.tutorialSkipped && state.tutorialStep < TUTORIAL_STEPS.length;
+  tutorialBannerEl.classList.toggle('hidden', !active);
+  canvasHintEl.classList.toggle('hidden', active);
+
+  dockUpgrades.classList.toggle('tut-pulse', active && (state.tutorialStep === 0 || state.tutorialStep === 1 || state.tutorialStep === 3));
+  btnBeam.classList.toggle('tut-pulse', active && state.tutorialStep === 2);
+  uiHoldPill.classList.toggle('tut-pulse', active && state.tutorialStep === 4);
+
+  if (!active) return;
+  const def = TUTORIAL_STEPS[state.tutorialStep];
+  const isTouchUi =
+    window.innerWidth <= 720 ||
+    (typeof window.matchMedia === 'function' && window.matchMedia('(pointer: coarse)').matches);
+  tutStepBadgeEl.textContent = def.badge;
+  tutRewardBadgeEl.textContent = def.reward;
+  tutTextEl.textContent = isTouchUi ? def.mobile : def.pc;
+}
+
 function renderHud(hud: HudSnapshot, state: GameState): void {
   latestHud = hud;
   latestState = state;
+  renderTutorialBanner(state);
   waveBannerEl.textContent = hud.waveBanner;
   waveBannerEl.style.borderColor = hud.sectorAccent;
 
@@ -1745,13 +1814,17 @@ function setSkipTitlePref(skip: boolean): void {
 }
 
 function hasExistingProgress(state: GameState): boolean {
+  const totalKills = Object.values(state.codex.kills).reduce((a, b) => a + (b ?? 0), 0);
   return (
     state.highestWave > 1 ||
     state.credits > 0 ||
     state.totalDarkMatter > 0 ||
     state.achievements.length > 0 ||
-    state.upgrades.damage > 0 ||
-    state.upgrades.fireRate > 0
+    totalKills > 0 ||
+    state.upgrades.damage > 1 ||
+    state.upgrades.fireRate > 1 ||
+    state.upgrades.multishot > 0 ||
+    state.commanderName !== 'COMMANDER'
   );
 }
 
@@ -1953,6 +2026,11 @@ chkSkipTitle.addEventListener('change', () => setSkipTitlePref(chkSkipTitle.chec
 btnBackTitle.addEventListener('click', () => {
   setSettingsOpen(false);
   openTitleScreen();
+});
+btnTutSkip.addEventListener('click', () => game.skipTutorial());
+btnRestartTutorial.addEventListener('click', () => {
+  game.restartTutorial();
+  setSettingsOpen(false);
 });
 
 applyCategoryFilter();

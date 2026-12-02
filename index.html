@@ -101,7 +101,15 @@
         <div id="canvas-wrap" class="canvas-wrap">
           <canvas id="game-canvas"></canvas>
           <div id="wave-banner" class="banner">WAVE 1</div>
-          <div class="canvas-hint">左クリック砲撃 ／ 右クリック即着弾スナイプ ／ カーソル通過で素材回収 ／ [Space] 軌道レーザー</div>
+          <div id="tutorial-banner" class="tutorial-banner hidden" aria-live="polite">
+            <div class="tut-head">
+              <span id="tut-step-badge" class="tut-step-badge">TUTORIAL 1/6</span>
+              <span id="tut-reward-badge" class="tut-reward-badge">報酬 +35 CR</span>
+              <button id="btn-tut-skip" class="tut-skip-btn" type="button" title="チュートリアルをスキップ">スキップ ✕</button>
+            </div>
+            <div id="tut-text" class="tut-text"></div>
+          </div>
+          <div id="canvas-hint" class="canvas-hint">左クリック砲撃 ／ 右クリック即着弾スナイプ ／ カーソル通過で素材回収 ／ [Space] 軌道レーザー</div>
         </div>
 
         <div class="status-strip" aria-label="戦況ステータス">
@@ -368,6 +376,7 @@
         </label>
         <div class="settings-row">
           <button id="btn-back-title" class="btn-ghost" type="button">タイトル画面へ戻る</button>
+          <button id="btn-restart-tutorial" class="btn-ghost" type="button">チュートリアルを再表示</button>
         </div>
       </div>
 

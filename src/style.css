@@ -2805,4 +2805,106 @@ button:disabled {
     background: #facc15;
     box-shadow: 0 0 6px #facc15;
   }
+
+  .tutorial-banner {
+    bottom: 8px;
+    left: 8px;
+    right: 8px;
+    transform: none;
+    max-width: none;
+    padding: 7px 10px;
+  }
+
+  .tut-text {
+    font-size: 11px;
+  }
+}
+
+/* Wave 1-10 Non-blocking Tutorial Mission Banner */
+.tutorial-banner {
+  position: absolute;
+  left: 50%;
+  bottom: 10px;
+  transform: translateX(-50%);
+  z-index: 16;
+  width: calc(100% - 24px);
+  max-width: 580px;
+  padding: 8px 12px;
+  border-radius: 10px;
+  background: rgba(7, 13, 28, 0.86);
+  border: 1px solid rgba(56, 189, 248, 0.6);
+  box-shadow: 0 6px 20px rgba(0, 0, 0, 0.45), 0 0 12px rgba(56, 189, 248, 0.22);
+  backdrop-filter: blur(6px);
+  pointer-events: none;
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+
+.tutorial-banner.hidden,
+.canvas-hint.hidden {
+  display: none;
+}
+
+.tut-head {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.tut-step-badge {
+  font-family: Consolas, ui-monospace, monospace;
+  font-size: 10.5px;
+  font-weight: 800;
+  color: #38bdf8;
+  letter-spacing: 0.05em;
+}
+
+.tut-reward-badge {
+  font-family: Consolas, ui-monospace, monospace;
+  font-size: 10px;
+  font-weight: 800;
+  color: #fde047;
+  padding: 1px 6px;
+  border-radius: 999px;
+  background: rgba(250, 204, 21, 0.14);
+  border: 1px solid rgba(250, 204, 21, 0.45);
+}
+
+.tut-skip-btn {
+  margin-left: auto;
+  pointer-events: auto;
+  padding: 2px 7px;
+  border-radius: 6px;
+  border: 1px solid rgba(148, 163, 184, 0.35);
+  background: rgba(15, 23, 42, 0.75);
+  color: var(--muted);
+  font-size: 10px;
+  font-weight: 700;
+  cursor: pointer;
+}
+
+.tut-skip-btn:hover {
+  border-color: var(--accent);
+  color: var(--text);
+}
+
+.tut-text {
+  font-size: 12px;
+  font-weight: 700;
+  color: #f1f5f9;
+  line-height: 1.38;
+}
+
+.tut-pulse {
+  animation: tut-glow 1.35s ease-in-out infinite;
+}
+
+@keyframes tut-glow {
+  0%, 100% {
+    box-shadow: 0 0 0 0 rgba(56, 189, 248, 0.0);
+  }
+  50% {
+    box-shadow: 0 0 0 3px rgba(250, 204, 21, 0.55), 0 0 14px rgba(56, 189, 248, 0.5);
+  }
 }

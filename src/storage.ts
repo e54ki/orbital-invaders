@@ -79,6 +79,8 @@ export function createDefaultState(): GameState {
     commanderName: 'COMMANDER',
     flagshipHull: 'aegis',
     flagshipPalette: 'tier',
+    tutorialStep: 0,
+    tutorialSkipped: false,
     codex: createDefaultCodex(),
     achievements: [],
     achievementStats: createDefaultAchievementStats(),
@@ -260,6 +262,15 @@ export function normalizeGameState(rawParsed: unknown): GameState {
   const rawPal = parsed.flagshipPalette as FlagshipPaletteId | undefined;
   const flagshipPalette: FlagshipPaletteId =
     rawPal && FLAGSHIP_PALETTE_IDS.includes(rawPal) ? rawPal : 'tier';
+  const alreadyVeteran =
+    highestWave >= 11 || totalDarkMatter > 0 || achievementStats.totalPrestiges > 0;
+  const tutorialStep =
+    typeof parsed.tutorialStep === 'number' && Number.isFinite(parsed.tutorialStep)
+      ? Math.max(0, Math.min(6, Math.floor(parsed.tutorialStep)))
+      : alreadyVeteran
+        ? 6
+        : 0;
+  const tutorialSkipped = Boolean(parsed.tutorialSkipped);
 
   return {
     ...base,
@@ -267,6 +278,8 @@ export function normalizeGameState(rawParsed: unknown): GameState {
     commanderName,
     flagshipHull,
     flagshipPalette,
+    tutorialStep,
+    tutorialSkipped,
     achievements,
     achievementStats,
     wave,

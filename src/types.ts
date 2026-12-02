@@ -186,6 +186,8 @@ export interface GameState {
   commanderName: string;
   flagshipHull: FlagshipHullId;
   flagshipPalette: FlagshipPaletteId;
+  tutorialStep: number; // 0..5 active, 6 = completed
+  tutorialSkipped: boolean;
   codex: CodexData;
   achievements: string[];
   achievementStats: AchievementStats;
