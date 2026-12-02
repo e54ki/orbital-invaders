@@ -85,10 +85,16 @@ import {
 import {
   DRONE_BIT_SPRITE,
   ENEMY_SPRITES,
+  FLAGSHIP_HULL_SPRITES,
   GRAND_BOSS_WING_SPRITE,
-  TURRET_SPRITE,
   type SpriteGrid
 } from './sprites';
+import {
+  FLAGSHIP_HULL_DEFS,
+  FLAGSHIP_PALETTE_DEFS,
+  resolveFlagshipColors,
+  sanitizeCommanderName
+} from './flagshipSkins';
 import { createDefaultState, loadGameState, saveGameState } from './storage';
 import type {
   AchievementDef,
@@ -104,6 +110,8 @@ import type {
   EnemyBullet,
   EnemyBulletKind,
   EnemyType,
+  FlagshipHullId,
+  FlagshipPaletteId,
   FloatText,
   FormationId,
   GameState,
@@ -244,6 +252,8 @@ export class OrbitalInvadersGame {
   private saveTick = 0;
   private saveDirty = false;
   private rafId = 0;
+  private running = false;
+  private pendingOfflineReport: OfflineRewardReport | null = null;
 
   constructor(
     canvas: HTMLCanvasElement,
@@ -483,18 +493,41 @@ export class OrbitalInvadersGame {
     }
     saveGameState(this.state);
 
-    this.onOfflineReward?.({
+    this.pendingOfflineReport = {
       elapsedSec,
       cappedSec,
       estimatedKills,
       creditsEarned,
       materialsEarned: earned
-    });
+    };
+  }
+
+  public hasPendingOfflineReward(): boolean {
+    return this.pendingOfflineReport !== null;
+  }
+
+  public consumePendingOfflineReward(): void {
+    if (!this.pendingOfflineReport) return;
+    const report = this.pendingOfflineReport;
+    this.pendingOfflineReport = null;
+    this.onOfflineReward?.(report);
+  }
+
+  public playLaunchWarp(): void {
+    this.sound.playLaunchWarp();
+  }
+
+  public setTitleBgmPreview(active: boolean): void {
+    const sector = getSectorFromWave(this.state.wave);
+    this.sound.setBgmState(active ? 'chill' : 'normal', sector);
   }
 
   public start(): void {
+    if (this.running) return;
+    this.running = true;
     this.lastTime = performance.now();
     const tick = (now: number) => {
+      if (!this.running) return;
       try {
         const dt = Math.min(0.05, Math.max(0, (now - this.lastTime) / 1000));
         this.lastTime = now;
@@ -521,12 +554,37 @@ export class OrbitalInvadersGame {
   }
 
   public stop(): void {
+    this.running = false;
     cancelAnimationFrame(this.rafId);
   }
 
   public getStateSnapshot(): GameState {
     saveGameState(this.state);
     return this.state;
+  }
+
+  public setCommanderName(rawName: string): void {
+    this.state.commanderName = sanitizeCommanderName(rawName);
+    saveGameState(this.state);
+    this.emitHud();
+  }
+
+  public setFlagshipHull(hull: FlagshipHullId): void {
+    const def = FLAGSHIP_HULL_DEFS.find((h) => h.id === hull);
+    if (!def || !def.isUnlocked(this.state)) return;
+    this.state.flagshipHull = hull;
+    this.sound.playTone(620, 0.08, 'triangle', 0.06);
+    saveGameState(this.state);
+    this.emitHud();
+  }
+
+  public setFlagshipPalette(palette: FlagshipPaletteId): void {
+    const def = FLAGSHIP_PALETTE_DEFS.find((p) => p.id === palette);
+    if (!def || !def.isUnlocked(this.state)) return;
+    this.state.flagshipPalette = palette;
+    this.sound.playTone(720, 0.08, 'triangle', 0.06);
+    saveGameState(this.state);
+    this.emitHud();
   }
 
   public handleCanvasPointerMove(clientX: number, clientY: number, isTouch = false): void {
@@ -1525,7 +1583,7 @@ export class OrbitalInvadersGame {
   }
 
   private getUnitScale(): number {
-    return Math.max(1, Math.min(1.65, Math.min(this.width / 640, this.height / 440)));
+    return Math.max(0.62, Math.min(1.65, Math.min(this.width / 640, this.height / 440)));
   }
 
   private initStars(): void {
@@ -2133,7 +2191,6 @@ export class OrbitalInvadersGame {
     const isManual = manualTarget !== null;
     const shots = isManual ? 1 : 1 + this.state.upgrades.multishot;
     const cannonTier = this.state.cannonTier;
-    const tierStyle = getTierStyle(cannonTier);
     const baseDmg =
       getBulletDamage(
         this.state.upgrades.damage,
@@ -2166,6 +2223,7 @@ export class OrbitalInvadersGame {
     }
 
     const s = this.getUnitScale();
+    const skinColors = resolveFlagshipColors(this.state.flagshipPalette, cannonTier, this.bgTime);
     const tierRadiusBonus = Math.min(2.4, (cannonTier - 1) * 0.65);
     for (let i = 0; i < shots; i++) {
       const ang = baseAngle + (i - (shots - 1) / 2) * spread;
@@ -2182,7 +2240,7 @@ export class OrbitalInvadersGame {
             ? '#facc15'
             : this.overclockTimer > 0
               ? `hsl(${Math.floor((this.bgTime * 260 + i * 28) % 360)}, 95%, 66%)`
-              : tierStyle.frame,
+              : skinColors.laser,
         r: ((manualTarget !== null ? 4.4 : 3.2) + tierRadiusBonus + (isCrit ? 1.4 : 0)) * Math.min(1.3, s),
         antiAir: manualTarget !== null,
         isCrit,
@@ -5761,19 +5819,21 @@ export class OrbitalInvadersGame {
 
       const isRecoveringDescent =
         this.transitionKind === 'retreat' && this.transitionTimer <= this.transitionDuration * 0.32;
+      const skinColors = resolveFlagshipColors(this.state.flagshipPalette, this.state.cannonTier, this.bgTime);
+      const hullSprite = FLAGSHIP_HULL_SPRITES[this.state.flagshipHull] ?? FLAGSHIP_HULL_SPRITES.aegis;
       const turretColor = motion.criticalFlash
         ? '#fb7185'
         : this.transitionKind === 'retreat' && !isRecoveringDescent
           ? '#fdba74'
           : this.overclockTimer > 0
             ? `hsl(${ocRainbowHue}, 95%, 66%)`
-            : cannonStyle.frame;
+            : skinColors.frame;
       const turretCore = motion.criticalFlash
         ? '#fde047'
         : this.overclockTimer > 0
           ? '#ffffff'
-          : cannonStyle.core;
-      this.drawSprite(TURRET_SPRITE, tx, ty, 3.8 * s, turretColor, turretCore);
+          : skinColors.core;
+      this.drawSprite(hullSprite, tx, ty, 3.8 * s, turretColor, turretCore);
 
       if (this.state.cannonTier >= 2 && this.transitionKind === null) {
         ctx.font = 'bold 10px Consolas, monospace';

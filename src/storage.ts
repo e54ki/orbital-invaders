@@ -8,10 +8,13 @@ import {
   WAVES_PER_SECTOR,
   createEmptyMaterials
 } from './config';
+import { FLAGSHIP_HULL_IDS, FLAGSHIP_PALETTE_IDS, sanitizeCommanderName } from './flagshipSkins';
 import type {
   AnomalyKind,
   CodexData,
   EnemyType,
+  FlagshipHullId,
+  FlagshipPaletteId,
   GameState,
   MaterialInventory,
   ModuleId,
@@ -73,6 +76,9 @@ export function createDefaultAchievementStats() {
 
 export function createDefaultState(): GameState {
   return {
+    commanderName: 'COMMANDER',
+    flagshipHull: 'aegis',
+    flagshipPalette: 'tier',
     codex: createDefaultCodex(),
     achievements: [],
     achievementStats: createDefaultAchievementStats(),
@@ -247,9 +253,20 @@ export function normalizeGameState(rawParsed: unknown): GameState {
     totalMeteorsDestroyed: Math.max(0, Math.floor(rawStats.totalMeteorsDestroyed ?? 0))
   };
 
+  const commanderName =
+    typeof parsed.commanderName === 'string' ? sanitizeCommanderName(parsed.commanderName) : 'COMMANDER';
+  const rawHull = parsed.flagshipHull as FlagshipHullId | undefined;
+  const flagshipHull: FlagshipHullId = rawHull && FLAGSHIP_HULL_IDS.includes(rawHull) ? rawHull : 'aegis';
+  const rawPal = parsed.flagshipPalette as FlagshipPaletteId | undefined;
+  const flagshipPalette: FlagshipPaletteId =
+    rawPal && FLAGSHIP_PALETTE_IDS.includes(rawPal) ? rawPal : 'tier';
+
   return {
     ...base,
     ...parsed,
+    commanderName,
+    flagshipHull,
+    flagshipPalette,
     achievements,
     achievementStats,
     wave,

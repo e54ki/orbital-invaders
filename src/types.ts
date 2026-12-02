@@ -170,7 +170,22 @@ export interface CodexData {
   maxShieldTier: number;
 }
 
+export type FlagshipHullId = 'aegis' | 'viper' | 'twin' | 'cyber' | 'valkyrie' | 'sovereign';
+
+export type FlagshipPaletteId =
+  | 'tier'
+  | 'cobalt'
+  | 'crimson'
+  | 'emerald'
+  | 'amethyst'
+  | 'solar'
+  | 'stealth'
+  | 'prism';
+
 export interface GameState {
+  commanderName: string;
+  flagshipHull: FlagshipHullId;
+  flagshipPalette: FlagshipPaletteId;
   codex: CodexData;
   achievements: string[];
   achievementStats: AchievementStats;

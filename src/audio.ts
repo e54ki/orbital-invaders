@@ -792,4 +792,30 @@ export class SoundEngine {
       this.playNote(f, 0.16, 'sine', 0.2, idx * 0.09);
     });
   }
+
+  public playLaunchWarp(): void {
+    const ctx = this.ensureContext();
+    if (!ctx) return;
+    try {
+      const start = ctx.currentTime;
+      const osc = ctx.createOscillator();
+      const gain = ctx.createGain();
+      osc.type = 'sawtooth';
+      osc.frequency.setValueAtTime(140, start);
+      osc.frequency.exponentialRampToValueAtTime(980, start + 0.42);
+      gain.gain.setValueAtTime(0.001, start);
+      gain.gain.linearRampToValueAtTime(0.14, start + 0.08);
+      gain.gain.exponentialRampToValueAtTime(0.001, start + 0.48);
+      osc.connect(gain);
+      gain.connect(ctx.destination);
+      osc.start(start);
+      osc.stop(start + 0.5);
+    } catch {
+      // Ignore audio errors
+    }
+    const notes = [440, 554.37, 659.25, 880];
+    notes.forEach((f, idx) => {
+      this.playNote(f, idx === 3 ? 0.26 : 0.1, 'triangle', 0.16, 0.06 + idx * 0.065);
+    });
+  }
 }

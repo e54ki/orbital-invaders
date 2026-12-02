@@ -1,4 +1,4 @@
-import type { EnemyType } from './types';
+import type { EnemyType, FlagshipHullId } from './types';
 
 export type SpriteGrid = readonly string[];
 
@@ -359,14 +359,67 @@ export const GRAND_BOSS_WING_SPRITE: SpriteGrid = [
   '0020200'
 ];
 
-export const TURRET_SPRITE: SpriteGrid = [
-  '000020000',
-  '000121000',
-  '001121100',
-  '011222110',
-  '111111111',
-  '111020111'
-];
+export const FLAGSHIP_HULL_SPRITES: Record<FlagshipHullId, SpriteGrid> = {
+  // 王道イージス標準型
+  aegis: [
+    '000020000',
+    '000121000',
+    '001121100',
+    '011222110',
+    '111111111',
+    '111020111'
+  ],
+  // 鋭角デルタウィング・ヴァイパー三角翼
+  viper: [
+    '000020000',
+    '000010000',
+    '000121000',
+    '001121100',
+    '011111110',
+    '112101211',
+    '100020001'
+  ],
+  // 双門バレル重装・ヘヴィ・ツイン砲
+  twin: [
+    '020000020',
+    '010020010',
+    '011121110',
+    '111222111',
+    '111111111',
+    '110121011'
+  ],
+  // 前進翼＋浮遊フィン・サイバー・ウィング
+  cyber: [
+    '100020001',
+    '100121001',
+    '110121011',
+    '011222110',
+    '001111100',
+    '011020110'
+  ],
+  // 広翼＆二重コア・ヴァルキリー戦艦
+  valkyrie: [
+    '00000200000',
+    '00001210000',
+    '00111211100',
+    '01121212110',
+    '11111111111',
+    '11011211011',
+    '10001010001'
+  ],
+  // 王冠シルエット＆大型推進器・ソヴリン星間旗艦
+  sovereign: [
+    '00200200200',
+    '00101210100',
+    '01112221110',
+    '11211211211',
+    '11111111111',
+    '01121212110',
+    '00102020100'
+  ]
+};
+
+export const TURRET_SPRITE: SpriteGrid = FLAGSHIP_HULL_SPRITES.aegis;
 
 // Floating Bit Drone Sprite (1 = floating armor ring, 2 = glowing energy core)
 export const DRONE_BIT_SPRITE: SpriteGrid = [

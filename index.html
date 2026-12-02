@@ -13,6 +13,34 @@
   <title>ORBITAL INVADERS — SF放置インベーダー</title>
 </head>
 <body>
+  <!-- Fullscreen Title Screen Overlay -->
+  <div id="title-screen" class="title-screen hidden" role="dialog" aria-modal="true" aria-label="ORBITAL INVADERS タイトル画面">
+    <canvas id="title-canvas" class="title-canvas" aria-hidden="true"></canvas>
+    <div class="title-scanlines" aria-hidden="true"></div>
+    <div class="title-content">
+      <div class="title-header">
+        <div id="title-emblem" class="title-emblem" aria-hidden="true"></div>
+        <div class="title-kicker">IDLE DEFENSE COMMAND</div>
+        <h1 class="title-logo">ORBITAL INVADERS</h1>
+        <div class="title-version">SF放置ディフェンス艦隊指揮システム</div>
+      </div>
+
+      <div id="title-commander-card" class="title-commander-card hidden"></div>
+
+      <div class="title-actions">
+        <button id="btn-title-launch" class="title-launch-btn" type="button">
+          <span id="title-launch-main" class="title-launch-main">▶ 出撃する</span>
+          <span id="title-launch-sub" class="title-launch-sub">LAUNCH — PRESS ENTER / SPACE</span>
+        </button>
+        <div class="title-sub-actions">
+          <button id="btn-title-settings" class="btn-ghost" type="button">⚙ 設定・引き継ぎ</button>
+          <button id="btn-title-sfx" class="btn-ghost" type="button">SE: OFF</button>
+          <button id="btn-title-bgm" class="btn-ghost" type="button">BGM: OFF</button>
+        </div>
+      </div>
+    </div>
+  </div>
+
   <div class="app">
     <header class="topbar">
       <div class="brand">
@@ -115,14 +143,17 @@
         </div>
       </section>
 
-      <aside class="card side-card">
+      <aside id="side-card" class="card side-card">
         <div class="section-head">
           <span class="section-title">艦隊アップグレード</span>
-          <div id="buy-mode-group" class="buy-mode-group" role="group" aria-label="一括強化倍率">
-            <button type="button" class="buy-mode-btn is-active" data-buy="1">+1</button>
-            <button type="button" class="buy-mode-btn" data-buy="10">+10</button>
-            <button type="button" class="buy-mode-btn" data-buy="100">+100</button>
-            <button type="button" class="buy-mode-btn" data-buy="max">MAX</button>
+          <div class="section-head-right">
+            <div id="buy-mode-group" class="buy-mode-group" role="group" aria-label="一括強化倍率">
+              <button type="button" class="buy-mode-btn is-active" data-buy="1">+1</button>
+              <button type="button" class="buy-mode-btn" data-buy="10">+10</button>
+              <button type="button" class="buy-mode-btn" data-buy="100">+100</button>
+              <button type="button" class="buy-mode-btn" data-buy="max">MAX</button>
+            </div>
+            <button id="btn-close-drawer" class="btn-ghost drawer-close-btn" type="button">✕</button>
           </div>
         </div>
 
@@ -176,17 +207,30 @@
   </div>
 
   <!-- Flagship Special Weapon Modules Modal -->
-  <div id="module-modal" class="modal-backdrop hidden" role="dialog" aria-modal="true" aria-label="旗艦特殊兵装">
+  <div id="module-modal" class="modal-backdrop hidden" role="dialog" aria-modal="true" aria-label="旗艦兵装とカスタム">
     <div class="modal-dialog">
       <div class="modal-head">
         <div>
-          <div class="modal-title">旗艦 特殊兵装モジュール</div>
-          <div class="modal-sub">1種を装備して自動発動（いつでも切替可能・解放＆強化は転生後も永続保持）</div>
+          <div class="modal-title">旗艦 兵装 ＆ 外観カスタム</div>
+          <div class="modal-sub">特殊兵装の装備・強化と、旗艦フォルム＆カラーの着せ替え（転生後も永続保持）</div>
         </div>
         <button id="btn-close-modules" class="btn-ghost" type="button">閉じる (Esc)</button>
       </div>
-      <div id="module-modal-summary" class="codex-summary"></div>
-      <div id="module-grid" class="module-grid"></div>
+      <div class="modal-tabs" role="tablist">
+        <button id="tab-btn-modules" class="modal-tab-btn is-active" type="button" role="tab">⚡ 特殊兵装</button>
+        <button id="tab-btn-skins" class="modal-tab-btn" type="button" role="tab">🚀 旗艦カスタム</button>
+      </div>
+      <div id="tab-panel-modules">
+        <div id="module-modal-summary" class="codex-summary"></div>
+        <div id="module-grid" class="module-grid"></div>
+      </div>
+      <div id="tab-panel-skins" class="hidden">
+        <div id="skin-preview-box" class="skin-preview-box"></div>
+        <div class="skin-section-title">旗艦フォルム（全6種・見た目専用）</div>
+        <div id="skin-hull-grid" class="skin-grid"></div>
+        <div class="skin-section-title">装甲＆レーザーカラー（全8種・見た目専用）</div>
+        <div id="skin-palette-grid" class="skin-grid"></div>
+      </div>
     </div>
   </div>
 
@@ -254,6 +298,7 @@
 
   <!-- Mobile Bottom Navigation Dock -->
   <nav id="mobile-dock" class="mobile-dock" aria-label="メニュー">
+    <button id="dock-upgrades" class="dock-btn" type="button"><span>🔧</span><small>強化</small></button>
     <button id="dock-ach" class="dock-btn" type="button"><span>🎖</span><small>戦功</small></button>
     <button id="dock-modules" class="dock-btn" type="button"><span>⚡</span><small>兵装</small></button>
     <button id="dock-dm" class="dock-btn" type="button"><span>✦</span><small>DM研究</small></button>
@@ -267,9 +312,18 @@
       <div class="modal-head">
         <div>
           <div class="modal-title">設定 ＆ セーブデータ移行</div>
-          <div class="modal-sub">サウンド設定・PC⇔スマホ間のセーブ引き継ぎ・初期化</div>
+          <div class="modal-sub">司令官名・サウンド・PC⇔スマホ間のセーブ引き継ぎ・初期化</div>
         </div>
         <button id="btn-close-settings" class="btn-ghost" type="button">閉じる (Esc)</button>
+      </div>
+
+      <div class="settings-section">
+        <div class="settings-title">司令官名</div>
+        <div class="settings-name-row">
+          <input id="input-commander-name" class="settings-input" type="text" maxlength="16" placeholder="COMMANDER（最大16文字）" />
+          <button id="btn-save-commander-name" class="btn-primary" type="button">保存</button>
+        </div>
+        <div id="commander-name-feedback" class="settings-feedback hidden"></div>
       </div>
 
       <div class="settings-section">
@@ -277,6 +331,17 @@
         <div class="settings-row">
           <button id="btn-modal-sfx" class="btn-ghost" type="button">SE: OFF</button>
           <button id="btn-modal-bgm" class="btn-ghost" type="button">BGM: OFF</button>
+        </div>
+      </div>
+
+      <div class="settings-section">
+        <div class="settings-title">タイトル画面</div>
+        <label class="settings-checkbox">
+          <input id="chk-skip-title" type="checkbox" />
+          <span>次回からタイトル画面をスキップして直接出撃する</span>
+        </label>
+        <div class="settings-row">
+          <button id="btn-back-title" class="btn-ghost" type="button">タイトル画面へ戻る</button>
         </div>
       </div>
 
