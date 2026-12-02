@@ -3108,6 +3108,7 @@ export class OrbitalInvadersGame {
       }
     }
     if (enemy.hp > 0) {
+      this.sound.playHitImpact(isCrit);
       this.checkBossPhaseShift(enemy);
       // Clone-bug anomaly duplicates itself once when dropping below 50% HP!
       if (enemy.anomalyKind === 'clone' && !enemy.anomalyCloned && enemy.hp <= enemy.maxHp * 0.5) {
