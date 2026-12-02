@@ -2924,3 +2924,505 @@ button:disabled {
     box-shadow: 0 0 0 3px rgba(250, 204, 21, 0.55), 0 0 14px rgba(56, 189, 248, 0.5);
   }
 }
+
+
+/* =========================================================
+   Orbital Core Capsule Gacha & Tactical AI Chips
+   ========================================================= */
+.modal-tabs {
+  flex-wrap: wrap;
+}
+
+.modal-tab-btn {
+  position: relative;
+  min-width: 105px;
+}
+
+.modal-tab-btn.has-ready::after {
+  content: '';
+  position: absolute;
+  top: 5px;
+  right: 7px;
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  background: #facc15;
+  box-shadow: 0 0 8px #facc15;
+}
+
+.gacha-banner-box {
+  padding: 14px 16px;
+  border-radius: 12px;
+  background: radial-gradient(circle at 18% 40%, rgba(192, 132, 252, 0.2), rgba(14, 165, 233, 0.12) 48%, rgba(7, 11, 24, 0.94));
+  border: 1px solid rgba(192, 132, 252, 0.45);
+  margin-bottom: 12px;
+}
+
+.gacha-banner-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+}
+
+.gacha-banner-kicker {
+  font-family: Consolas, ui-monospace, monospace;
+  font-size: 10.5px;
+  font-weight: 800;
+  letter-spacing: 0.14em;
+  color: #facc15;
+}
+
+.gacha-banner-title {
+  font-size: 16px;
+  font-weight: 900;
+  color: #f8fafc;
+  margin: 2px 0 4px;
+}
+
+.gacha-banner-rates {
+  font-size: 11.5px;
+  color: var(--muted);
+  line-height: 1.45;
+}
+
+.gacha-pity-box {
+  min-width: 210px;
+  flex: 0 1 250px;
+  padding: 9px 11px;
+  border-radius: 10px;
+  background: rgba(7, 11, 24, 0.72);
+  border: 1px solid rgba(250, 204, 21, 0.35);
+}
+
+.gacha-pity-label {
+  font-size: 12px;
+  font-weight: 700;
+  color: #fef08a;
+  margin-bottom: 5px;
+}
+
+.gacha-pity-fill {
+  background: linear-gradient(90deg, #a855f7, #facc15);
+}
+
+.gacha-pity-sub {
+  margin-top: 4px;
+  font-size: 10.5px;
+  color: var(--muted);
+}
+
+.gacha-pull-grid {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 10px;
+  margin-bottom: 14px;
+}
+
+.gacha-pay-card {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding: 12px;
+  border-radius: 11px;
+  background: var(--panel-elev);
+  border: 1px solid var(--border);
+}
+
+.gacha-pay-card.is-ticket {
+  border-color: rgba(250, 204, 21, 0.45);
+  background: linear-gradient(180deg, rgba(250, 204, 21, 0.08), rgba(15, 23, 42, 0.92));
+}
+
+.gacha-pay-card.is-dm {
+  border-color: rgba(192, 132, 252, 0.45);
+  background: linear-gradient(180deg, rgba(192, 132, 252, 0.08), rgba(15, 23, 42, 0.92));
+}
+
+.gacha-pay-title {
+  font-size: 13.5px;
+  font-weight: 800;
+  color: #f8fafc;
+}
+
+.gacha-pay-desc {
+  font-size: 11px;
+  color: var(--muted);
+  line-height: 1.4;
+  flex: 1;
+}
+
+.gacha-pay-btns {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 7px;
+}
+
+.gacha-pull-btn {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 2px;
+  padding: 8px 6px;
+  line-height: 1.2;
+}
+
+.gacha-pull-btn span {
+  font-size: 12.5px;
+  font-weight: 800;
+}
+
+.gacha-pull-btn small {
+  font-size: 10px;
+  opacity: 0.85;
+  font-weight: 600;
+  text-align: center;
+}
+
+.gacha-pull-btn.is-ten:not(:disabled) {
+  border-color: #facc15;
+  box-shadow: 0 0 12px rgba(250, 204, 21, 0.22);
+}
+
+.gacha-exchange-grid,
+.chips-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(210px, 1fr));
+  gap: 9px;
+}
+
+.gacha-ex-card,
+.chip-card,
+.chip-slot-card,
+.reveal-card {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  padding: 10px 11px;
+  border-radius: 10px;
+  background: var(--panel-elev);
+  border: 1px solid var(--border);
+  border-left: 3px solid var(--rarity-color, #94a3b8);
+}
+
+.rarity-SSR {
+  background: linear-gradient(155deg, rgba(250, 204, 21, 0.14), rgba(15, 23, 42, 0.94));
+  border-color: rgba(250, 204, 21, 0.55);
+  box-shadow: 0 0 14px rgba(250, 204, 21, 0.14);
+}
+
+.rarity-SR {
+  background: linear-gradient(155deg, rgba(192, 132, 252, 0.12), rgba(15, 23, 42, 0.94));
+  border-color: rgba(192, 132, 252, 0.45);
+}
+
+.rarity-R {
+  border-color: rgba(56, 189, 248, 0.35);
+}
+
+.gacha-ex-head,
+.chip-card-head,
+.chip-slot-head,
+.reveal-card-top {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  flex-wrap: wrap;
+}
+
+.rarity-pill {
+  padding: 1px 6px;
+  border-radius: 5px;
+  font-family: Consolas, ui-monospace, monospace;
+  font-size: 10.5px;
+  font-weight: 900;
+  color: #090d1a;
+  background: var(--rarity-color, #94a3b8);
+}
+
+.chip-slot-pill {
+  padding: 1px 6px;
+  border-radius: 5px;
+  font-size: 10px;
+  font-weight: 700;
+  color: var(--muted);
+  background: rgba(148, 163, 184, 0.14);
+}
+
+.chip-star-text {
+  margin-left: auto;
+  font-size: 11px;
+  font-weight: 800;
+  color: #facc15;
+  letter-spacing: 0.04em;
+}
+
+.gacha-ex-name,
+.chip-card-name,
+.chip-slot-name,
+.reveal-card-name {
+  font-size: 13px;
+  font-weight: 800;
+  color: #f8fafc;
+}
+
+.gacha-ex-desc,
+.chip-card-desc,
+.chip-slot-desc,
+.reveal-card-desc {
+  font-size: 11.2px;
+  color: var(--muted);
+  line-height: 1.4;
+  flex: 1;
+}
+
+.gacha-ex-btn,
+.chip-equip-btn,
+.chip-unequip-btn {
+  margin-top: auto;
+  width: 100%;
+  padding: 6px 10px;
+  font-size: 11.5px;
+  font-weight: 800;
+}
+
+.chip-card.is-locked {
+  opacity: 0.56;
+}
+
+.chip-card.is-equipped {
+  box-shadow: 0 0 0 1.5px #38bdf8, 0 0 14px rgba(56, 189, 248, 0.25);
+}
+
+.chip-equip-btn.is-equipped {
+  border-color: #facc15;
+  color: #fde047;
+}
+
+.chips-slots-row {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 10px;
+  margin-bottom: 12px;
+}
+
+.chip-slot-card.is-empty {
+  border-style: dashed;
+  border-left-style: dashed;
+  opacity: 0.8;
+}
+
+.chip-slot-title {
+  font-size: 12px;
+  font-weight: 800;
+  color: var(--accent);
+}
+
+.chip-empty-tag {
+  margin-left: auto;
+  font-size: 10.5px;
+  color: var(--muted);
+}
+
+.chips-filter-row {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  margin-bottom: 10px;
+}
+
+/* Gacha Reveal Modal */
+.gacha-reveal-dialog {
+  width: min(860px, 95vw);
+  max-height: 90vh;
+  overflow-y: auto;
+  padding: 20px;
+  border-radius: 16px;
+  background: radial-gradient(circle at 50% 25%, rgba(30, 41, 59, 0.96), rgba(5, 9, 22, 0.98));
+  border: 1px solid rgba(56, 189, 248, 0.45);
+  box-shadow: 0 16px 48px rgba(0, 0, 0, 0.72);
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+}
+
+.gacha-reveal-stage {
+  position: relative;
+  height: 270px;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  overflow: hidden;
+  border-radius: 12px;
+  background: radial-gradient(circle at 50% 60%, rgba(15, 23, 42, 0.9), rgba(2, 6, 23, 0.98));
+}
+
+.capsule-beam {
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  width: 68px;
+  background: linear-gradient(90deg, transparent, var(--beam-color, #38bdf8), #ffffff, var(--beam-color, #38bdf8), transparent);
+  opacity: 0;
+  animation: capsule-beam-flash 0.95s ease-out forwards;
+}
+
+.capsule-pod {
+  width: 62px;
+  height: 62px;
+  border-radius: 16px;
+  border: 2.5px solid var(--beam-color, #38bdf8);
+  background: radial-gradient(circle at 35% 30%, #ffffff, var(--beam-color, #38bdf8) 45%, #0f172a 100%);
+  box-shadow: 0 0 28px var(--beam-color, #38bdf8);
+  animation: capsule-drop 0.65s cubic-bezier(0.2, 0.85, 0.3, 1.15) forwards;
+}
+
+.capsule-label {
+  position: relative;
+  z-index: 2;
+  margin-top: 18px;
+  font-family: Consolas, ui-monospace, monospace;
+  font-size: 15px;
+  font-weight: 900;
+  letter-spacing: 0.08em;
+  text-align: center;
+  text-shadow: 0 0 14px currentColor;
+}
+
+.capsule-upgrade-flash {
+  position: relative;
+  z-index: 2;
+  margin-top: 8px;
+  padding: 4px 12px;
+  border-radius: 999px;
+  background: rgba(250, 204, 21, 0.2);
+  border: 1px solid #facc15;
+  color: #fef08a;
+  font-size: 12px;
+  font-weight: 900;
+  letter-spacing: 0.08em;
+  animation: capsule-oc-pulse 0.45s ease-in-out infinite alternate;
+}
+
+.gacha-reveal-results {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(156px, 1fr));
+  gap: 9px;
+}
+
+.gacha-reveal-results.is-single {
+  grid-template-columns: minmax(220px, 320px);
+  justify-content: center;
+}
+
+.reveal-card {
+  animation: reveal-card-pop 0.28s ease-out both;
+}
+
+.reveal-card-tags {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 5px;
+}
+
+.reveal-tag {
+  padding: 1px 6px;
+  border-radius: 5px;
+  font-size: 10px;
+  font-weight: 800;
+}
+
+.reveal-tag.is-new {
+  background: rgba(34, 197, 94, 0.22);
+  color: #86efac;
+  border: 1px solid rgba(34, 197, 94, 0.55);
+}
+
+.reveal-tag.is-up {
+  background: rgba(56, 189, 248, 0.2);
+  color: #7dd3fc;
+  border: 1px solid rgba(56, 189, 248, 0.5);
+}
+
+.reveal-tag.is-crystal {
+  background: rgba(192, 132, 252, 0.2);
+  color: #e9d5ff;
+  border: 1px solid rgba(192, 132, 252, 0.55);
+}
+
+.reveal-tag.is-pity,
+.reveal-tag.is-oc {
+  background: rgba(250, 204, 21, 0.22);
+  color: #fef08a;
+  border: 1px solid rgba(250, 204, 21, 0.6);
+}
+
+.gacha-reveal-actions {
+  display: flex;
+  justify-content: center;
+  gap: 10px;
+}
+
+@keyframes capsule-drop {
+  0% {
+    transform: translateY(-140px) scale(0.6) rotate(-18deg);
+    opacity: 0.2;
+  }
+  70% {
+    transform: translateY(8px) scale(1.12) rotate(4deg);
+    opacity: 1;
+  }
+  100% {
+    transform: translateY(0) scale(1) rotate(0deg);
+    opacity: 1;
+  }
+}
+
+@keyframes capsule-beam-flash {
+  0% {
+    opacity: 0;
+    transform: scaleX(0.2);
+  }
+  45% {
+    opacity: 0.92;
+    transform: scaleX(1.35);
+  }
+  100% {
+    opacity: 0.35;
+    transform: scaleX(0.9);
+  }
+}
+
+@keyframes capsule-oc-pulse {
+  from {
+    transform: scale(0.96);
+  }
+  to {
+    transform: scale(1.06);
+  }
+}
+
+@keyframes reveal-card-pop {
+  from {
+    opacity: 0;
+    transform: translateY(10px) scale(0.94);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0) scale(1);
+  }
+}
+
+@media (max-width: 720px) {
+  .gacha-pull-grid,
+  .chips-slots-row {
+    grid-template-columns: 1fr;
+  }
+
+  .gacha-reveal-results {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}

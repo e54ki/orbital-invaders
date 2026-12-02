@@ -95,12 +95,22 @@ import {
   resolveFlagshipColors,
   sanitizeCommanderName
 } from './flagshipSkins';
+import {
+  CHIP_DEF_MAP,
+  canAffordGachaPull,
+  exchangeChipWithCrystals,
+  executeGachaPull,
+  getChipBonuses
+} from './gacha';
 import { createDefaultState, loadGameState, saveGameState } from './storage';
 import type {
   AchievementDef,
   BossTier,
   Bullet,
   BuyMode,
+  ChipId,
+  ChipRollResult,
+  ChipSlot,
   ClickRing,
   CommandOrderKind,
   DefenseLayer,
@@ -114,6 +124,7 @@ import type {
   FlagshipPaletteId,
   FloatText,
   FormationId,
+  GachaPayMethod,
   GameState,
   HackMode,
   HomingMissile,
@@ -310,6 +321,76 @@ export class OrbitalInvadersGame {
     return getAchievementMultipliers(this.state.achievements);
   }
 
+  private getChipMults() {
+    return getChipBonuses(this.state.gacha);
+  }
+
+  private grantCoreTickets(amount: number, x: number, y: number): void {
+    const qty = Math.max(0, Math.floor(amount));
+    if (qty <= 0) return;
+    this.state.gacha.coreTickets += qty;
+    this.pushFloatText({
+      x,
+      y: y - 16,
+      text: `🎫 コア補給券 +${qty}`,
+      color: '#fde047',
+      life: 1.55
+    });
+    this.saveDirty = true;
+  }
+
+  public pullGacha(method: GachaPayMethod, count: 1 | 10): ChipRollResult[] {
+    const results = executeGachaPull(this.state, method, count);
+    if (results.length === 0) return [];
+    const hasSsr = results.some((r) => r.rarity === 'SSR');
+    const hasSr = results.some((r) => r.rarity === 'SR');
+    if (hasSsr) {
+      this.sound.playAchievementFanfare();
+    } else if (hasSr) {
+      this.sound.playMerge();
+    } else {
+      this.sound.playSupplyEvent();
+    }
+    this.rebuildDefenseLayers(false);
+    this.rebuildDroneUnits();
+    saveGameState(this.state);
+    this.emitHud();
+    return results;
+  }
+
+  public equipChip(chipId: ChipId): void {
+    const def = CHIP_DEF_MAP[chipId];
+    if (!def) return;
+    if ((this.state.gacha.chips[chipId] ?? 0) < 1) return;
+    this.state.gacha.equippedChips[def.slot] = chipId;
+    this.sound.playTone(760, 0.08, 'sine', 0.05);
+    this.rebuildDefenseLayers(false);
+    this.rebuildDroneUnits();
+    saveGameState(this.state);
+    this.emitHud();
+  }
+
+  public unequipChip(slot: ChipSlot): void {
+    if (!this.state.gacha.equippedChips[slot]) return;
+    this.state.gacha.equippedChips[slot] = null;
+    this.sound.playTone(460, 0.07, 'triangle', 0.045);
+    this.rebuildDefenseLayers(false);
+    this.rebuildDroneUnits();
+    saveGameState(this.state);
+    this.emitHud();
+  }
+
+  public exchangeChip(chipId: ChipId): boolean {
+    const ok = exchangeChipWithCrystals(this.state, chipId);
+    if (!ok) return false;
+    this.sound.playMerge();
+    this.rebuildDefenseLayers(false);
+    this.rebuildDroneUnits();
+    saveGameState(this.state);
+    this.emitHud();
+    return true;
+  }
+
   private checkAchievements(silent = false): void {
     const owned = new Set(this.state.achievements);
     let newlyUnlocked = 0;
@@ -463,6 +544,17 @@ export class OrbitalInvadersGame {
         life: 2.2
       });
       if (step === 5) {
+        if (!this.state.gacha.welcomeBonusGranted) {
+          this.state.gacha.coreTickets += 10;
+          this.state.gacha.welcomeBonusGranted = true;
+          this.pushFloatText({
+            x: this.width / 2,
+            y: this.height * 0.36,
+            text: '🎫 初回10連ボーナス：コア補給券 +10枚!',
+            color: '#67e8f9',
+            life: 2.5
+          });
+        }
         this.sound.playAchievementFanfare();
       } else {
         this.sound.playSupplyEvent();
@@ -564,6 +656,7 @@ export class OrbitalInvadersGame {
     this.meteors.splice(index, 1);
     this.state.achievementStats.totalMeteorsDestroyed += 1;
     const ach = this.getAchMults();
+    const chip = this.getChipMults();
     const gain = Math.max(
       1,
       Math.round(
@@ -571,7 +664,8 @@ export class OrbitalInvadersGame {
           getCreditMultiplier(this.state.upgrades.creditAmp) *
           getSectorCreditMultiplier(this.state.highestSectorCleared) *
           this.getOverclockMult() *
-          ach.creditMult
+          ach.creditMult *
+          chip.creditMult
       )
     );
     this.state.credits += gain;
@@ -585,11 +679,16 @@ export class OrbitalInvadersGame {
     });
     this.sound.playTone(460, 0.07, 'triangle', 0.045);
 
+    if (Math.random() < 0.04) {
+      this.grantCoreTickets(1, m.x, m.y);
+    }
+
     if (Math.random() < 0.55) {
       const dropMult =
         getSectorDropMultiplier(this.state.highestSectorCleared) *
         getResearchDropBonus(this.state.research) *
-        ach.dropMult;
+        ach.dropMult *
+        chip.dropMult;
       const qty = Math.max(1, Math.floor(dropMult + (Math.random() < dropMult % 1 ? 1 : 0)));
       const r = Math.random();
       const w = this.state.wave;
@@ -622,25 +721,31 @@ export class OrbitalInvadersGame {
         2
     );
 
+    const chip = this.getChipMults();
     const killsPerSec = Math.min(3.5, (dps * 0.5) / avgEnemyHp);
     const estimatedKills = Math.max(1, Math.floor(killsPerSec * cappedSec));
-    const creditsEarned = Math.max(1, Math.round(estimatedKills * avgReward));
+    const creditsEarned = Math.max(1, Math.round(estimatedKills * avgReward * chip.creditMult));
 
     const dropMult =
       getSectorDropMultiplier(this.state.highestSectorCleared) *
       getResearchDropBonus(this.state.research) *
-      this.getAchMults().dropMult;
+      this.getAchMults().dropMult *
+      chip.dropMult;
     const alloy = Math.floor(estimatedKills * 0.045 * dropMult);
     const quantum = Math.floor(estimatedKills * 0.011 * dropMult);
     const plasma = Math.floor(estimatedKills * 0.004 * dropMult);
     const chrono = this.state.wave >= 6 ? Math.floor(estimatedKills * 0.0022 * dropMult) : 0;
     const starcore = this.state.wave >= 10 ? Math.floor(estimatedKills * 0.0005 * dropMult) : 0;
     const earned: MaterialInventory = { alloy, quantum, plasma, chrono, starcore };
+    const ticketsEarned = Math.min(8, Math.floor(cappedSec / 3600));
 
     this.state.credits += creditsEarned;
     for (const mid of MATERIAL_IDS) {
       this.state.materials[mid] += earned[mid];
       this.state.codex.materialsFound[mid] += earned[mid];
+    }
+    if (ticketsEarned > 0) {
+      this.state.gacha.coreTickets += ticketsEarned;
     }
     saveGameState(this.state);
 
@@ -649,7 +754,8 @@ export class OrbitalInvadersGame {
       cappedSec,
       estimatedKills,
       creditsEarned,
-      materialsEarned: earned
+      materialsEarned: earned,
+      ticketsEarned
     };
   }
 
@@ -747,7 +853,7 @@ export class OrbitalInvadersGame {
     this.pointerY = y;
     this.pointerOnCanvas = true;
     const s = this.getUnitScale();
-    const grabRadius = (isTouch ? 76 : 56) * s;
+    const grabRadius = (isTouch ? 76 : 56) * s * this.getChipMults().grabRadiusMult;
 
     if (isTouch && this.touchHoldActive) {
       if (Math.hypot(x - this.touchHoldX, y - this.touchHoldY) > 18 * s) {
@@ -783,7 +889,7 @@ export class OrbitalInvadersGame {
     this.touchHoldFiredSnipe = false;
     this.touchHoldDragged = false;
 
-    const grabRadius = 96 * this.getUnitScale();
+    const grabRadius = 96 * this.getUnitScale() * this.getChipMults().grabRadiusMult;
     for (const drop of this.drops) {
       if (Math.hypot(drop.x - x, drop.y - y) < grabRadius) {
         drop.magnetized = true;
@@ -814,7 +920,7 @@ export class OrbitalInvadersGame {
     this.pointerY = y;
     this.pointerOnCanvas = true;
 
-    const grabRadius = 72 * this.getUnitScale();
+    const grabRadius = 72 * this.getUnitScale() * this.getChipMults().grabRadiusMult;
     for (const drop of this.drops) {
       if (Math.hypot(drop.x - x, drop.y - y) < grabRadius) {
         drop.magnetized = true;
@@ -843,6 +949,7 @@ export class OrbitalInvadersGame {
     const touchPad = isTouch ? 1.35 : 1;
     const originX = this.turretX;
     const originY = this.height - 40;
+    const chip = this.getChipMults();
     const baseDmg =
       getBulletDamage(
         this.state.upgrades.damage,
@@ -851,11 +958,12 @@ export class OrbitalInvadersGame {
         this.state.cannonTier
       ) *
       this.getOverclockMult() *
-      this.getAchMults().powerMult;
-    const critChance = getCritChance(this.state.research);
+      this.getAchMults().powerMult *
+      chip.flagshipPowerMult;
+    const critChance = Math.min(0.95, getCritChance(this.state.research) + chip.critChanceAdd);
     const isCrit = critChance > 0 && Math.random() < critChance;
     const rightMult = getManualRightStats(this.state.upgrades.manualCannon ?? 0).dmgMult;
-    const dmg = baseDmg * rightMult * (isCrit ? 2.5 : 1);
+    const dmg = baseDmg * rightMult * (isCrit ? 2.5 + chip.critMultAdd : 1);
 
     let impactX = targetPt.x;
     let impactY = targetPt.y;
@@ -979,10 +1087,11 @@ export class OrbitalInvadersGame {
 
   public triggerOrbitalBeam(): void {
     if (this.beamCooldown > 0 || this.enemies.length === 0 || this.transitionKind !== null) return;
+    const chip = this.getChipMults();
     const target = this.getTargetEnemy(this.turretX);
     this.beamX = target ? target.x : this.width / 2;
     this.beamActive = 0.65;
-    this.beamCooldown = getBeamCooldownSeconds(this.state.research);
+    this.beamCooldown = Math.max(3, getBeamCooldownSeconds(this.state.research) * chip.beamCooldownMult);
     this.addShake(8, 0.32);
 
     const beamDmg =
@@ -994,7 +1103,9 @@ export class OrbitalInvadersGame {
       ) *
       11 *
       this.getOverclockMult() *
-      this.getAchMults().powerMult;
+      this.getAchMults().powerMult *
+      chip.flagshipPowerMult *
+      chip.beamDamageMult;
     const halfWidth = 44 * this.getUnitScale();
 
     let vaporized = 0;
@@ -1089,9 +1200,10 @@ export class OrbitalInvadersGame {
 
       if (id === 'shield') {
         const tdm = this.state.totalDarkMatter;
+        const mult = this.getAchMults().defenseMult * this.getChipMults().defenseHpMult;
         for (const layer of this.layers) {
-          const oldMax = getShieldMaxHp(prevShieldLv, layer.tier, cleared, tdm);
-          const newMax = getShieldMaxHp(this.state.upgrades.shield, layer.tier, cleared, tdm);
+          const oldMax = Math.round(getShieldMaxHp(prevShieldLv, layer.tier, cleared, tdm) * mult);
+          const newMax = Math.round(getShieldMaxHp(this.state.upgrades.shield, layer.tier, cleared, tdm) * mult);
           layer.maxHp = newMax;
           if (layer.hp > 0) {
             layer.hp = Math.min(newMax, layer.hp + (newMax - oldMax));
@@ -1099,9 +1211,10 @@ export class OrbitalInvadersGame {
         }
       } else if (id === 'droneArmor') {
         const tdm = this.state.totalDarkMatter;
+        const mult = this.getAchMults().defenseMult * this.getChipMults().droneHpMult;
         for (const drone of this.drones) {
-          const oldMax = getDroneMaxHp(prevArmorLv, drone.tier, cleared, tdm);
-          const newMax = getDroneMaxHp(this.state.upgrades.droneArmor, drone.tier, cleared, tdm);
+          const oldMax = Math.round(getDroneMaxHp(prevArmorLv, drone.tier, cleared, tdm) * mult);
+          const newMax = Math.round(getDroneMaxHp(this.state.upgrades.droneArmor, drone.tier, cleared, tdm) * mult);
           drone.maxHp = newMax;
           if (drone.respawnTimer <= 0) {
             drone.hp = Math.min(newMax, drone.hp + (newMax - oldMax));
@@ -1325,7 +1438,10 @@ export class OrbitalInvadersGame {
 
   public prestige(): void {
     const rawPending = getPendingDarkMatter(Math.max(this.state.wave, this.state.frontierWave), this.state.research);
-    const gain = rawPending > 0 ? Math.max(1, Math.round(rawPending * this.getAchMults().dmMult)) : 0;
+    const gain =
+      rawPending > 0
+        ? Math.max(1, Math.round(rawPending * this.getAchMults().dmMult * this.getChipMults().dmMult))
+        : 0;
     if (gain <= 0) return;
 
     this.state.achievementStats.totalPrestiges += 1;
@@ -1335,6 +1451,7 @@ export class OrbitalInvadersGame {
     this.state.wave = 1;
     this.state.frontierWave = 1;
     this.state.waveHold = false;
+    this.state.gacha.runTicketClearedWave = 0;
     const defaults = createDefaultState();
     this.state.upgrades = defaults.upgrades;
     this.state.materials = defaults.materials;
@@ -1631,7 +1748,7 @@ export class OrbitalInvadersGame {
 
     const cleared = this.state.highestSectorCleared;
     const tdm = this.state.totalDarkMatter;
-    const defMult = this.getAchMults().defenseMult;
+    const defMult = this.getAchMults().defenseMult * this.getChipMults().droneHpMult;
     const next: DroneUnit[] = [];
     for (let i = this.state.droneTiers.length - 1; i >= 0; i--) {
       const tier = i + 1;
@@ -1673,7 +1790,7 @@ export class OrbitalInvadersGame {
 
     const cleared = this.state.highestSectorCleared;
     const tdm = this.state.totalDarkMatter;
-    const defMult = this.getAchMults().defenseMult;
+    const defMult = this.getAchMults().defenseMult * this.getChipMults().defenseHpMult;
     const next: DefenseLayer[] = [];
     for (let i = this.state.shieldTiers.length - 1; i >= 0; i--) {
       const tier = i + 1;
@@ -1905,7 +2022,8 @@ export class OrbitalInvadersGame {
     const dropMult =
       getSectorDropMultiplier(this.state.highestSectorCleared) *
       getResearchDropBonus(this.state.research) *
-      this.getAchMults().dropMult;
+      this.getAchMults().dropMult *
+      this.getChipMults().dropMult;
     const tb = Math.max(1, Math.floor(this.state.wave / 10));
 
     if (enemy.bossTier === 'grand') {
@@ -2180,6 +2298,7 @@ export class OrbitalInvadersGame {
     const lv = this.state.modules.homing ?? 1;
     const st = getHomingStats(lv);
     const s = this.getUnitScale();
+    const chip = this.getChipMults();
     const baseDmg =
       getBulletDamage(
         this.state.upgrades.damage,
@@ -2188,7 +2307,9 @@ export class OrbitalInvadersGame {
         this.state.cannonTier
       ) *
       st.dmgMult *
-      this.getOverclockMult();
+      this.getOverclockMult() *
+      chip.flagshipPowerMult *
+      chip.modulePowerMult;
     const originY = this.height - 36;
     const style = getTierStyle(this.state.cannonTier);
 
@@ -2231,6 +2352,7 @@ export class OrbitalInvadersGame {
     this.sound.playEmpPulse();
     this.addShake(4.5, 0.18);
 
+    const chip = this.getChipMults();
     const empTier = Math.max(1, getHighestOwnedTier(this.state.droneTiers));
     const empBulletDmg =
       getDroneInterceptDamage(
@@ -2240,7 +2362,9 @@ export class OrbitalInvadersGame {
         this.state.highestSectorCleared
       ) *
       st.bulletDmgMult *
-      this.getOverclockMult();
+      this.getOverclockMult() *
+      chip.droneInterceptMult *
+      chip.modulePowerMult;
     for (let i = this.enemyBullets.length - 1; i >= 0; i--) {
       const eb = this.enemyBullets[i];
       if (Math.hypot(eb.x - this.turretX, eb.y - originY) <= maxR) {
@@ -2256,7 +2380,9 @@ export class OrbitalInvadersGame {
         this.state.cannonTier
       ) *
       st.enemyDmgMult *
-      this.getOverclockMult();
+      this.getOverclockMult() *
+      chip.flagshipPowerMult *
+      chip.modulePowerMult;
     for (let i = this.enemies.length - 1; i >= 0; i--) {
       const enemy = this.enemies[i];
       if (Math.hypot(enemy.x - this.turretX, enemy.y - originY) <= maxR) {
@@ -2273,14 +2399,15 @@ export class OrbitalInvadersGame {
     const lv = this.state.modules[eq] ?? 0;
     if (lv <= 0) return;
 
+    const chip = this.getChipMults();
     if (eq === 'chain') {
       const st = getChainStats(lv);
-      if (Math.random() >= st.chance) return;
+      if (Math.random() >= Math.min(0.95, st.chance + chip.moduleProcChanceAdd)) return;
       const visited = new Set<Enemy>([hitEnemyRef]);
       const pts: Point[] = [{ x: hitX, y: hitY }];
       let curX = hitX;
       let curY = hitY;
-      const chainDmg = baseBulletDmg * st.dmgMult;
+      const chainDmg = baseBulletDmg * st.dmgMult * chip.modulePowerMult;
       const maxJumpDist = 210 * this.getUnitScale();
 
       for (let step = 0; step < st.jumps; step++) {
@@ -2323,10 +2450,10 @@ export class OrbitalInvadersGame {
 
     if (eq === 'nova') {
       const st = getNovaStats(lv);
-      if (Math.random() >= st.chance) return;
+      if (Math.random() >= Math.min(0.95, st.chance + chip.moduleProcChanceAdd)) return;
       this.moduleProcFlash = 0.36;
       const rad = st.radius * this.getUnitScale();
-      const novaDmg = baseBulletDmg * st.dmgMult;
+      const novaDmg = baseBulletDmg * st.dmgMult * chip.modulePowerMult;
       if (this.shockwaves.length >= 14) this.shockwaves.shift();
       this.shockwaves.push({
         x: hitX,
@@ -2355,6 +2482,7 @@ export class OrbitalInvadersGame {
     const isManual = manualTarget !== null;
     const shots = isManual ? 1 : 1 + this.state.upgrades.multishot;
     const cannonTier = this.state.cannonTier;
+    const chip = this.getChipMults();
     const baseDmg =
       getBulletDamage(
         this.state.upgrades.damage,
@@ -2363,11 +2491,12 @@ export class OrbitalInvadersGame {
         cannonTier
       ) *
       this.getOverclockMult() *
-      this.getAchMults().powerMult;
-    const critChance = getCritChance(this.state.research);
+      this.getAchMults().powerMult *
+      chip.flagshipPowerMult;
+    const critChance = Math.min(0.95, getCritChance(this.state.research) + chip.critChanceAdd);
     const isCrit = critChance > 0 && Math.random() < critChance;
     const leftMult = getManualLeftStats(this.state.upgrades.manualCannon ?? 0).dmgMult;
-    const dmg = baseDmg * (isManual ? leftMult : 1) * (isCrit ? 2.5 : 1);
+    const dmg = baseDmg * (isManual ? leftMult : 1) * (isCrit ? 2.5 + chip.critMultAdd : 1);
     const spread = shots === 1 ? 0 : 0.145;
     const volleyId = this.nextVolleyId++;
     const originY = this.height - 40;
@@ -2944,7 +3073,10 @@ export class OrbitalInvadersGame {
     this.sound.playTone(170, 0.1, 'sawtooth', 0.055);
 
     if (drone.hp <= 0) {
-      const respawnSec = getDroneRespawnSeconds(this.state.research);
+      const respawnSec = Math.max(
+        1.5,
+        Number((getDroneRespawnSeconds(this.state.research) * this.getChipMults().droneRespawnMult).toFixed(1))
+      );
       drone.respawnTimer = respawnSec;
       this.addShake(4.5, 0.18);
       this.spawnParticles(drone.x, drone.y, getTierStyle(drone.tier).frame, 18);
@@ -3130,16 +3262,17 @@ export class OrbitalInvadersGame {
       return true;
     }
 
+    const finalDmg = Math.max(1, dmg * this.getChipMults().defenseDamageTakenMult);
     const layer = this.layers[frontIdx];
     const impactY = this.getLayerY(frontIdx);
-    layer.hp = Math.max(0, layer.hp - dmg);
+    layer.hp = Math.max(0, layer.hp - finalDmg);
     layer.flash = 0.32;
-    this.addShake(dmg >= 20 ? 6 : 3, 0.14);
+    this.addShake(finalDmg >= 20 ? 6 : 3, 0.14);
     this.spawnParticles(impactX, impactY, '#fb7185', 9);
     this.pushFloatText({
       x: impactX,
       y: impactY - 12,
-      text: `-${formatNumber(Math.round(dmg))} ${reason}`,
+      text: `-${formatNumber(Math.round(finalDmg))} ${reason}`,
       color: '#fb7185',
       life: 0.72
     });
@@ -3251,6 +3384,11 @@ export class OrbitalInvadersGame {
       finalDmg *= 0.55; // Periodic Fortress Phase Shield (-45% dmg)
     }
 
+    const chip = this.getChipMults();
+    if (enemy.bossTier || enemy.anomalyKind) {
+      finalDmg *= chip.bossDamageMult;
+    }
+
     // Commander DEF Tactical Order (-18% incoming dmg, hard-capped at 40% total reduction for non-bosses)
     if (!enemy.bossTier && enemy.commandBuff === 'def') {
       finalDmg = Math.max(dmg * 0.6, finalDmg * 0.82);
@@ -3321,6 +3459,7 @@ export class OrbitalInvadersGame {
           getSectorCreditMultiplier(this.state.highestSectorCleared) *
           this.getOverclockMult() *
           ach.creditMult *
+          chip.creditMult *
           resCrMult
       )
     );
@@ -3367,7 +3506,7 @@ export class OrbitalInvadersGame {
       const sector = getSectorFromWave(this.state.wave);
       const dmBounty = Math.max(
         1,
-        Math.round(getGrandBossDirectDarkMatter(sector, this.state.research) * this.getAchMults().dmMult)
+        Math.round(getGrandBossDirectDarkMatter(sector, this.state.research) * this.getAchMults().dmMult * chip.dmMult)
       );
       this.state.darkMatter += dmBounty;
       this.state.totalDarkMatter += dmBounty;
@@ -3378,10 +3517,16 @@ export class OrbitalInvadersGame {
         color: '#c084fc',
         life: 2.0
       });
+      if (this.state.wave > this.state.gacha.runTicketClearedWave) {
+        this.state.gacha.runTicketClearedWave = this.state.wave;
+        this.grantCoreTickets(5, enemy.x, enemy.y - 46);
+      } else if (Math.random() < 0.15) {
+        this.grantCoreTickets(1, enemy.x, enemy.y - 46);
+      }
       // Magnetize all drops immediately for satisfying sweep!
       for (const d of this.drops) d.magnetized = true;
     } else if (enemy.bossTier === 'mid') {
-      const ocSec = getMidBossOverclockSeconds(this.state.research);
+      const ocSec = Math.round(getMidBossOverclockSeconds(this.state.research) * chip.overclockDurationMult);
       this.addShake(12, 0.45);
       this.overclockTimer = Math.max(this.overclockTimer, ocSec);
       this.sound.playOverclock();
@@ -3392,9 +3537,15 @@ export class OrbitalInvadersGame {
         color: '#fde047',
         life: 1.8
       });
+      if (this.state.wave > this.state.gacha.runTicketClearedWave) {
+        this.state.gacha.runTicketClearedWave = this.state.wave;
+        this.grantCoreTickets(3, enemy.x, enemy.y - 42);
+      } else if (Math.random() < 0.1) {
+        this.grantCoreTickets(1, enemy.x, enemy.y - 42);
+      }
     } else if (enemy.bossTier === 'mini') {
       this.addShake(10, 0.36);
-      const miniOcSec = getMiniBossOverclockSeconds(this.state.research);
+      const miniOcSec = Math.round(getMiniBossOverclockSeconds(this.state.research) * chip.overclockDurationMult);
       if (miniOcSec > 0) {
         this.overclockTimer = Math.max(this.overclockTimer, miniOcSec);
         this.sound.playOverclock();
@@ -3405,6 +3556,12 @@ export class OrbitalInvadersGame {
           color: '#fde047',
           life: 1.4
         });
+      }
+      if (this.state.wave > this.state.gacha.runTicketClearedWave) {
+        this.state.gacha.runTicketClearedWave = this.state.wave;
+        this.grantCoreTickets(1, enemy.x, enemy.y - 38);
+      } else if (Math.random() < 0.05) {
+        this.grantCoreTickets(1, enemy.x, enemy.y - 38);
       }
     } else if (enemy.anomalyKind) {
       if (otherCloneAlive) {
@@ -3418,18 +3575,22 @@ export class OrbitalInvadersGame {
           life: 1.35
         });
       } else {
+        const ocSec = Math.round(10 * chip.overclockDurationMult);
         this.addShake(9, 0.34);
         this.spawnParticles(enemy.x, enemy.y, '#22d3ee', 24);
         this.spawnParticles(enemy.x, enemy.y, '#e879f9', 24);
-        this.overclockTimer = Math.max(this.overclockTimer, 10);
+        this.overclockTimer = Math.max(this.overclockTimer, ocSec);
         this.sound.playOverclock();
         this.pushFloatText({
           x: enemy.x,
           y: enemy.y - 26,
-          text: 'ANOMALY PURGED! (OC 10s)',
+          text: `ANOMALY PURGED! (OC ${ocSec}s)`,
           color: '#f0abfc',
           life: 1.65
         });
+        if (Math.random() < 0.25) {
+          this.grantCoreTickets(1, enemy.x, enemy.y - 40);
+        }
       }
     } else if (enemy.type === 'ufo') {
       this.addShake(6, 0.22);
@@ -3440,6 +3601,9 @@ export class OrbitalInvadersGame {
         color: '#fde047',
         life: 1.3
       });
+      if (Math.random() < 0.15) {
+        this.grantCoreTickets(1, enemy.x, enemy.y - 36);
+      }
     } else {
       this.addShake(2.0, 0.07);
     }
@@ -3521,7 +3685,9 @@ export class OrbitalInvadersGame {
       this.shieldRegenJamTimer = Math.max(0, this.shieldRegenJamTimer - dt);
     }
     const tdm = this.state.totalDarkMatter;
-    const achDefMult = this.getAchMults().defenseMult;
+    const ach = this.getAchMults();
+    const chip = this.getChipMults();
+    const achDefMult = ach.defenseMult;
     const frontIdx = this.getFrontActiveLayerIndex();
     if (frontIdx >= 0 && this.shieldRegenJamTimer <= 0) {
       const frontLayer = this.layers[frontIdx];
@@ -3529,7 +3695,10 @@ export class OrbitalInvadersGame {
         frontLayer.hp = Math.min(
           frontLayer.maxHp,
           frontLayer.hp +
-            getShieldRegenPerSec(this.state.upgrades.shield, frontLayer.tier, cleared, tdm) * achDefMult * dt
+            getShieldRegenPerSec(this.state.upgrades.shield, frontLayer.tier, cleared, tdm) *
+              achDefMult *
+              chip.defenseRegenMult *
+              dt
         );
       }
     }
@@ -3628,7 +3797,9 @@ export class OrbitalInvadersGame {
         const pos = this.getDronePosition(i, this.drones.length, nowSec);
         drone.x = pos.x;
         drone.y = pos.y;
-        drone.maxHp = getDroneMaxHp(this.state.upgrades.droneArmor, drone.tier, cleared, tdm);
+        drone.maxHp = Math.round(
+          getDroneMaxHp(this.state.upgrades.droneArmor, drone.tier, cleared, tdm) * achDefMult * chip.droneHpMult
+        );
         if (drone.hitFlash > 0) drone.hitFlash = Math.max(0, drone.hitFlash - dt);
       }
 
@@ -3910,6 +4081,9 @@ export class OrbitalInvadersGame {
         rz.vx = -Math.abs(rz.vx);
       }
       if (rz.timer <= 0) {
+        if (rz.overclockAdded > 0 && Math.random() < 0.45) {
+          this.grantCoreTickets(1, rz.x + rz.w / 2, rz.y + rz.h / 2);
+        }
         this.resonanceZone = null;
       }
     }
@@ -3923,7 +4097,7 @@ export class OrbitalInvadersGame {
     this.fireCooldown -= dt;
     if (this.fireCooldown <= 0 && this.enemies.length > 0) {
       this.firePlayerVolley(null);
-      this.fireCooldown = 1 / getFireRate(this.state.upgrades.fireRate);
+      this.fireCooldown = 1 / (getFireRate(this.state.upgrades.fireRate) * chip.fireRateMult);
     }
 
     // Auto Orbital Beam (unlocked via DM Research!)
@@ -3943,10 +4117,10 @@ export class OrbitalInvadersGame {
     if (eqMod && eqModLv > 0 && this.pendingBossWave === null && this.moduleCooldown <= 0) {
       if (eqMod === 'homing' && this.enemies.length > 0) {
         this.fireHomingMissiles();
-        this.moduleCooldown = getHomingStats(eqModLv).cooldown;
+        this.moduleCooldown = Math.max(0.6, getHomingStats(eqModLv).cooldown * chip.moduleCooldownMult);
       } else if (eqMod === 'emp' && (this.enemyBullets.length > 0 || this.enemies.length > 0)) {
         this.triggerEmpPulse();
-        this.moduleCooldown = getEmpStats(eqModLv).cooldown;
+        this.moduleCooldown = Math.max(1.2, getEmpStats(eqModLv).cooldown * chip.moduleCooldownMult);
       }
     }
 
@@ -3954,7 +4128,9 @@ export class OrbitalInvadersGame {
     const now = performance.now() / 1000;
     for (let i = 0; i < this.drones.length; i++) {
       const drone = this.drones[i];
-      drone.maxHp = getDroneMaxHp(this.state.upgrades.droneArmor, drone.tier, cleared, tdm);
+      drone.maxHp = Math.round(
+        getDroneMaxHp(this.state.upgrades.droneArmor, drone.tier, cleared, tdm) * achDefMult * chip.droneHpMult
+      );
 
       if (drone.hitFlash > 0) drone.hitFlash = Math.max(0, drone.hitFlash - dt);
       if (drone.boostTimer && drone.boostTimer > 0) {
@@ -4019,7 +4195,7 @@ export class OrbitalInvadersGame {
       }
 
       if (drone.hp < drone.maxHp) {
-        drone.hp = Math.min(drone.maxHp, drone.hp + drone.maxHp * 0.03 * dt);
+        drone.hp = Math.min(drone.maxHp, drone.hp + drone.maxHp * 0.03 * chip.droneRegenMult * dt);
       }
 
       const boostMult = (drone.boostTimer ?? 0) > 0 ? 1.5 : 1;
@@ -4034,7 +4210,10 @@ export class OrbitalInvadersGame {
               this.state.totalDarkMatter,
               drone.tier,
               cleared
-            ) * this.getOverclockMult();
+            ) *
+            this.getOverclockMult() *
+            ach.powerMult *
+            chip.droneInterceptMult;
           const style = getTierStyle(drone.tier);
           this.interceptBeams.push({
             x1: drone.x,
@@ -4046,7 +4225,7 @@ export class OrbitalInvadersGame {
             maxLife: 0.14
           });
           this.damageEnemyBullet(prioIdx, interceptDmg, style.frame, '迎撃!');
-          drone.fireTimer = getDroneInterceptCooldown(this.state.research);
+          drone.fireTimer = Math.max(0.16, getDroneInterceptCooldown(this.state.research) * chip.droneInterceptCooldownMult);
         } else if (this.enemies.length > 0) {
           const t = this.enemies[i % this.enemies.length];
           const ang = Math.atan2(t.y - drone.y, t.x - drone.x);
@@ -4054,7 +4233,9 @@ export class OrbitalInvadersGame {
             getBulletDamage(this.state.upgrades.damage, this.state.totalDarkMatter, cleared) *
             DRONE_ATTACK_DAMAGE_RATIO *
             getDroneTierMultiplier(drone.tier) *
-            this.getOverclockMult();
+            this.getOverclockMult() *
+            ach.powerMult *
+            chip.droneAttackMult;
           this.bullets.push({
             x: drone.x,
             y: drone.y,
@@ -4064,7 +4245,7 @@ export class OrbitalInvadersGame {
             color: getTierStyle(drone.tier).frame,
             r: (2.7 + Math.min(1.5, (drone.tier - 1) * 0.45)) * Math.min(1.3, s)
           });
-          drone.fireTimer = 0.68;
+          drone.fireTimer = Math.max(0.22, 0.68 * chip.droneAttackCooldownMult);
         }
       }
     }
@@ -4619,11 +4800,12 @@ export class OrbitalInvadersGame {
       if (eb.y >= curFrontY) {
         this.enemyBullets.splice(i, 1);
         if (eb.kind === 'sniper') {
-          this.shieldRegenJamTimer = 3.5;
+          const jamSec = Math.max(0.8, Number((3.5 * chip.regenJamMult).toFixed(1)));
+          this.shieldRegenJamTimer = jamSec;
           this.pushFloatText({
             x: eb.x,
             y: curFrontY - 26,
-            text: '回復阻害 3.5s!',
+            text: `回復阻害 ${jamSec}s!`,
             color: '#fb923c',
             life: 1.15
           });
@@ -6471,22 +6653,23 @@ export class OrbitalInvadersGame {
 
     const activeBossTier: BossTier = getBossTierForWave(this.state.wave) ?? 'mini';
 
+    const ach = this.getAchMults();
+    const chip = this.getChipMults();
     const eqMod = this.state.equippedModule;
     const eqModLv = eqMod ? (this.state.modules[eqMod] ?? 0) : 0;
     const moduleCooldownMax =
       eqMod === 'homing' && eqModLv > 0
-        ? getHomingStats(eqModLv).cooldown
+        ? Math.max(0.6, getHomingStats(eqModLv).cooldown * chip.moduleCooldownMult)
         : eqMod === 'emp' && eqModLv > 0
-          ? getEmpStats(eqModLv).cooldown
+          ? Math.max(1.2, getEmpStats(eqModLv).cooldown * chip.moduleCooldownMult)
           : 0;
     const modulePassiveChance =
       eqMod === 'chain' && eqModLv > 0
-        ? getChainStats(eqModLv).chance
+        ? Math.min(0.95, getChainStats(eqModLv).chance + chip.moduleProcChanceAdd)
         : eqMod === 'nova' && eqModLv > 0
-          ? getNovaStats(eqModLv).chance
+          ? Math.min(0.95, getNovaStats(eqModLv).chance + chip.moduleProcChanceAdd)
           : 0;
 
-    const ach = this.getAchMults();
     const rank = getCommanderRank(this.state.achievements.length);
     const activeSupplyEventLabel =
       this.meteorSpawnRemaining > 0 || this.meteors.length > 0
@@ -6510,7 +6693,7 @@ export class OrbitalInvadersGame {
         formationName: this.currentFormationName,
         overclockTimer: this.overclockTimer,
         credits: this.state.credits,
-        dps: Math.round(calculateDps(this.state, oc) * ach.powerMult),
+        dps: Math.round(calculateDps(this.state, oc) * ach.powerMult * chip.flagshipPowerMult * chip.fireRateMult),
         darkMatter: this.state.darkMatter,
         totalDarkMatter: this.state.totalDarkMatter,
         dmMultiplier: getDmMultiplier(this.state.totalDarkMatter),
@@ -6531,6 +6714,11 @@ export class OrbitalInvadersGame {
           const mats = getModuleMaterialCost(def.id, lv);
           return this.state.credits >= cr && hasEnoughMaterials(this.state.materials, mats);
         }),
+        coreTickets: this.state.gacha.coreTickets,
+        canPullGacha:
+          canAffordGachaPull(this.state, 'ticket', 1) ||
+          canAffordGachaPull(this.state, 'material', 1) ||
+          canAffordGachaPull(this.state, 'dm', 1),
         sfx: this.state.sfx,
         bgm: this.state.bgm,
         bgmVolume: this.state.bgmVolume,
@@ -6539,7 +6727,9 @@ export class OrbitalInvadersGame {
         shieldMaxHp: frontLayer
           ? frontLayer.maxHp
           : Math.round(
-              getShieldMaxHp(this.state.upgrades.shield, 1, cleared, this.state.totalDarkMatter) * ach.defenseMult
+              getShieldMaxHp(this.state.upgrades.shield, 1, cleared, this.state.totalDarkMatter) *
+                ach.defenseMult *
+                chip.defenseHpMult
             ),
         frontLayerTier: frontLayer ? frontLayer.tier : 1,
         activeLayers,
@@ -6547,13 +6737,15 @@ export class OrbitalInvadersGame {
         defeatedCount: Math.min(this.totalWaveEnemies, this.waveDefeatedCount),
         totalWaveEnemies: Math.max(1, this.totalWaveEnemies),
         beamCooldown: this.beamCooldown,
-        beamCooldownMax: getBeamCooldownSeconds(this.state.research),
+        beamCooldownMax: Math.max(3, getBeamCooldownSeconds(this.state.research) * chip.beamCooldownMult),
         moduleCooldown: moduleCooldownMax > 0 ? Math.max(0, Math.min(moduleCooldownMax, this.moduleCooldown)) : 0,
         moduleCooldownMax,
         modulePassiveChance,
         moduleProcFlash: this.moduleProcFlash,
         pendingDarkMatter: Math.floor(
-          getPendingDarkMatter(Math.max(this.state.wave, this.state.frontierWave), this.state.research) * ach.dmMult
+          getPendingDarkMatter(Math.max(this.state.wave, this.state.frontierWave), this.state.research) *
+            ach.dmMult *
+            chip.dmMult
         ),
         waveBanner: this.waveBanner,
         cannonTier: this.state.cannonTier,
@@ -6576,11 +6768,12 @@ export class OrbitalInvadersGame {
               this.state.cannonTier
             ) *
               oc *
-              ach.powerMult
+              ach.powerMult *
+              chip.flagshipPowerMult
           ),
-          baseFireRate: getFireRate(this.state.upgrades.fireRate),
+          baseFireRate: getFireRate(this.state.upgrades.fireRate) * chip.fireRateMult,
           baseShots: 1 + this.state.upgrades.multishot,
-          critChance: getCritChance(this.state.research),
+          critChance: Math.min(0.95, getCritChance(this.state.research) + chip.critChanceAdd),
           dronesAlive,
           dronesTotal: this.drones.length,
           droneTiers: [...this.state.droneTiers],
@@ -6592,19 +6785,29 @@ export class OrbitalInvadersGame {
               cleared
             ) *
               oc *
-              ach.powerMult
+              ach.powerMult *
+              chip.droneInterceptMult
           ),
-          droneInterceptCooldown: getDroneInterceptCooldown(this.state.research),
+          droneInterceptCooldown: Math.max(
+            0.16,
+            getDroneInterceptCooldown(this.state.research) * chip.droneInterceptCooldownMult
+          ),
           droneAttackDmgT1: Math.round(
             getBulletDamage(this.state.upgrades.damage, this.state.totalDarkMatter, cleared) *
               DRONE_ATTACK_DAMAGE_RATIO *
               oc *
-              ach.powerMult
+              ach.powerMult *
+              chip.droneAttackMult
           ),
           droneMaxHpT1: Math.round(
-            getDroneMaxHp(this.state.upgrades.droneArmor, 1, cleared, this.state.totalDarkMatter) * ach.defenseMult
+            getDroneMaxHp(this.state.upgrades.droneArmor, 1, cleared, this.state.totalDarkMatter) *
+              ach.defenseMult *
+              chip.droneHpMult
           ),
-          droneRespawnSec: getDroneRespawnSeconds(this.state.research),
+          droneRespawnSec: Math.max(
+            1.5,
+            Number((getDroneRespawnSeconds(this.state.research) * chip.droneRespawnMult).toFixed(1))
+          ),
           shieldTiers: [...this.state.shieldTiers],
           shieldRegenPerSec:
             getShieldRegenPerSec(
@@ -6612,12 +6815,15 @@ export class OrbitalInvadersGame {
               frontLayer ? frontLayer.tier : 1,
               cleared,
               this.state.totalDarkMatter
-            ) * ach.defenseMult,
+            ) *
+            ach.defenseMult *
+            chip.defenseRegenMult,
           creditMultiplier:
             getCreditMultiplier(this.state.upgrades.creditAmp) *
             getSectorCreditMultiplier(cleared) *
             oc *
-            ach.creditMult,
+            ach.creditMult *
+            chip.creditMult,
           sectorPowerMult: getSectorPowerMultiplier(cleared),
           sectorDefenseMult: getSectorDefenseMultiplier(cleared),
           sectorCreditMult: getSectorCreditMultiplier(cleared),

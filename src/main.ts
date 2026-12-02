@@ -30,6 +30,22 @@ import {
   getShieldTierMultiplier,
   getTierStyle
 } from './config';
+import {
+  CHIP_DEFS,
+  CHIP_DEF_MAP,
+  CHIP_SLOT_LABELS,
+  CRYSTAL_EXCHANGE_SR,
+  CRYSTAL_EXCHANGE_SSR,
+  GACHA_DM_COST_1,
+  GACHA_DM_COST_10,
+  GACHA_MAT_COST_1,
+  GACHA_MAT_COST_10,
+  GACHA_PITY_MAX,
+  RARITY_COLOR,
+  canAffordGachaPull,
+  getChipBonuses,
+  getChipOwnedCount
+} from './gacha';
 import { OrbitalInvadersGame } from './game';
 import {
   FLAGSHIP_HULL_DEFS,
@@ -48,6 +64,11 @@ import { TitleBackgroundRenderer } from './titleScreen';
 import type {
   AchievementDef,
   BuyMode,
+  ChipId,
+  ChipRarity,
+  ChipRollResult,
+  ChipSlot,
+  GachaPayMethod,
   GameState,
   HudSnapshot,
   MaterialId,
@@ -150,9 +171,26 @@ const dockUpgrades = mustGetEl<HTMLButtonElement>('dock-upgrades');
 const sideCardEl = mustGetEl<HTMLElement>('side-card');
 const btnCloseDrawer = mustGetEl<HTMLButtonElement>('btn-close-drawer');
 const tabBtnModules = mustGetEl<HTMLButtonElement>('tab-btn-modules');
+const tabBtnGacha = mustGetEl<HTMLButtonElement>('tab-btn-gacha');
+const tabBtnChips = mustGetEl<HTMLButtonElement>('tab-btn-chips');
 const tabBtnSkins = mustGetEl<HTMLButtonElement>('tab-btn-skins');
 const tabPanelModules = mustGetEl<HTMLElement>('tab-panel-modules');
+const tabPanelGacha = mustGetEl<HTMLElement>('tab-panel-gacha');
+const tabPanelChips = mustGetEl<HTMLElement>('tab-panel-chips');
 const tabPanelSkins = mustGetEl<HTMLElement>('tab-panel-skins');
+const gachaStatusBar = mustGetEl<HTMLElement>('gacha-status-bar');
+const gachaBannerBox = mustGetEl<HTMLElement>('gacha-banner-box');
+const gachaPullGrid = mustGetEl<HTMLElement>('gacha-pull-grid');
+const gachaExchangeGrid = mustGetEl<HTMLElement>('gacha-exchange-grid');
+const chipsBonusSummary = mustGetEl<HTMLElement>('chips-bonus-summary');
+const chipsSlotsRow = mustGetEl<HTMLElement>('chips-slots-row');
+const chipsFilterRow = mustGetEl<HTMLElement>('chips-filter-row');
+const chipsGrid = mustGetEl<HTMLElement>('chips-grid');
+const gachaRevealModal = mustGetEl<HTMLElement>('gacha-reveal-modal');
+const gachaRevealStage = mustGetEl<HTMLElement>('gacha-reveal-stage');
+const gachaRevealResults = mustGetEl<HTMLElement>('gacha-reveal-results');
+const btnGachaSkip = mustGetEl<HTMLButtonElement>('btn-gacha-skip');
+const btnGachaClose = mustGetEl<HTMLButtonElement>('btn-gacha-close');
 const skinPreviewBox = mustGetEl<HTMLElement>('skin-preview-box');
 const skinHullGrid = mustGetEl<HTMLElement>('skin-hull-grid');
 const skinPaletteGrid = mustGetEl<HTMLElement>('skin-palette-grid');
@@ -223,8 +261,14 @@ let isModulesOpen = false;
 let isAchOpen = false;
 let isSettingsOpen = false;
 let isDrawerOpen = false;
-let activeModuleTab: 'modules' | 'skins' = 'modules';
+let activeModuleTab: 'modules' | 'gacha' | 'chips' | 'skins' = 'modules';
+let activeChipFilter: 'all' | ChipSlot = 'all';
 let lastSkinSignature = '';
+let lastGachaSignature = '';
+let lastChipsSignature = '';
+let isGachaRevealOpen = false;
+let gachaRevealTimer: number | null = null;
+let pendingGachaResults: ChipRollResult[] = [];
 let pendingImportState: GameState | null = null;
 
 function escapeHtml(raw: string): string {
@@ -914,16 +958,324 @@ function setDrawerOpen(open: boolean): void {
   dockUpgrades.classList.toggle('is-active', open);
 }
 
-function setModuleTab(tab: 'modules' | 'skins'): void {
+function setModuleTab(tab: 'modules' | 'gacha' | 'chips' | 'skins'): void {
   activeModuleTab = tab;
   tabBtnModules.classList.toggle('is-active', tab === 'modules');
+  tabBtnGacha.classList.toggle('is-active', tab === 'gacha');
+  tabBtnChips.classList.toggle('is-active', tab === 'chips');
   tabBtnSkins.classList.toggle('is-active', tab === 'skins');
   tabPanelModules.classList.toggle('hidden', tab !== 'modules');
+  tabPanelGacha.classList.toggle('hidden', tab !== 'gacha');
+  tabPanelChips.classList.toggle('hidden', tab !== 'chips');
   tabPanelSkins.classList.toggle('hidden', tab !== 'skins');
   if (tab === 'skins' && latestState) {
     lastSkinSignature = '';
     renderSkinTab(latestState);
+  } else if (tab === 'gacha' && latestHud && latestState) {
+    lastGachaSignature = '';
+    renderGachaTab(latestHud, latestState);
+  } else if (tab === 'chips' && latestState) {
+    lastChipsSignature = '';
+    renderChipsTab(latestState);
   }
+}
+
+const RARITY_ORDER: Record<ChipRarity, number> = { SSR: 4, SR: 3, R: 2, N: 1 };
+
+function formatStars(star: number): string {
+  if (star <= 0) return '未所持';
+  return '★'.repeat(star) + '☆'.repeat(Math.max(0, 5 - star));
+}
+
+function renderGachaTab(hud: HudSnapshot, state: GameState): void {
+  const g = state.gacha;
+  const ownedCount = getChipOwnedCount(g);
+  const sig = JSON.stringify({
+    tk: g.coreTickets,
+    cr: g.coreCrystals,
+    pt: g.pity,
+    tp: g.totalPulls,
+    oc: ownedCount,
+    ch: g.chips,
+    dm: state.darkMatter,
+    m: hud.materials
+  });
+  if (sig === lastGachaSignature) return;
+  lastGachaSignature = sig;
+
+  const pityRemain = Math.max(1, GACHA_PITY_MAX - g.pity);
+  const pityPct = Math.min(100, (g.pity / GACHA_PITY_MAX) * 100);
+
+  gachaStatusBar.innerHTML = `
+    <span>🎟 補給券: <strong style="color:#facc15">${formatNumber(g.coreTickets)} 枚</strong></span>
+    <span>💎 コア結晶: <strong style="color:#c084fc">${formatNumber(g.coreCrystals)}</strong></span>
+    <span>✦ 所持DM: <strong class="stat-dm">${formatNumber(state.darkMatter)}</strong></span>
+    <span>🧩 チップ図鑑: <strong>${ownedCount}/${CHIP_DEFS.length}</strong></span>
+    <span>累計ガチャ: <strong>${formatNumber(g.totalPulls)} 回</strong></span>
+  `;
+
+  gachaBannerBox.innerHTML = `
+    <div class="gacha-banner-head">
+      <div>
+        <div class="gacha-banner-kicker">ORBITAL CORE CAPSULE</div>
+        <div class="gacha-banner-title">軌道コア・カプセル（全18種 戦術AIチップ）</div>
+        <div class="gacha-banner-rates">
+          排出率: <strong style="color:#facc15">SSR 3%</strong> / <strong style="color:#c084fc">SR 15%</strong> / <strong style="color:#38bdf8">R 37%</strong> / <span>N 45%</span>
+          （10連10枠目は <strong>SR以上確定</strong>・重複で★1→★5限界突破）
+        </div>
+      </div>
+      <div class="gacha-pity-box">
+        <div class="gacha-pity-label">SSR確定天井まで あと <strong>${pityRemain}</strong> 回</div>
+        <div class="progress-bar"><div class="progress-fill gacha-pity-fill" style="width:${pityPct}%"></div></div>
+        <div class="gacha-pity-sub">天井時は未所持SSRを優先排出</div>
+      </div>
+    </div>
+  `;
+
+  const canTk1 = canAffordGachaPull(state, 'ticket', 1);
+  const canTk10 = canAffordGachaPull(state, 'ticket', 10);
+  const canMat1 = canAffordGachaPull(state, 'material', 1);
+  const canMat10 = canAffordGachaPull(state, 'material', 10);
+  const canDm1 = canAffordGachaPull(state, 'dm', 1);
+  const canDm10 = canAffordGachaPull(state, 'dm', 10);
+
+  gachaPullGrid.innerHTML = `
+    <div class="gacha-pay-card is-ticket">
+      <div class="gacha-pay-title">🎟 コア補給券で引く</div>
+      <div class="gacha-pay-desc">ボス・UFO・流星群・共振域・異常体・放置報酬で獲得</div>
+      <div class="gacha-pay-btns">
+        <button type="button" class="btn-primary gacha-pull-btn" data-gacha-method="ticket" data-gacha-count="1" ${canTk1 ? '' : 'disabled'}>
+          <span>1回引く</span><small>補給券 ×1</small>
+        </button>
+        <button type="button" class="btn-primary gacha-pull-btn is-ten" data-gacha-method="ticket" data-gacha-count="10" ${canTk10 ? '' : 'disabled'}>
+          <span>10連引く</span><small>補給券 ×10 (SR+確定)</small>
+        </button>
+      </div>
+    </div>
+
+    <div class="gacha-pay-card is-material">
+      <div class="gacha-pay-title">🔩 余剰素材でカプセル製造</div>
+      <div class="gacha-pay-desc">1回: 装甲${GACHA_MAT_COST_1.alloy} / 量子${GACHA_MAT_COST_1.quantum} / プラズマ${GACHA_MAT_COST_1.plasma} / クロノ${GACHA_MAT_COST_1.chrono}（10連は10%OFF）</div>
+      <div class="gacha-pay-btns">
+        <button type="button" class="btn-ghost gacha-pull-btn" data-gacha-method="material" data-gacha-count="1" ${canMat1 ? '' : 'disabled'}>
+          <span>1回製造</span><small>素材セット ×1</small>
+        </button>
+        <button type="button" class="btn-ghost gacha-pull-btn is-ten" data-gacha-method="material" data-gacha-count="10" ${canMat10 ? '' : 'disabled'}>
+          <span>10連製造</span><small>装甲${GACHA_MAT_COST_10.alloy}/量子${GACHA_MAT_COST_10.quantum}/プ${GACHA_MAT_COST_10.plasma}/ク${GACHA_MAT_COST_10.chrono}</small>
+        </button>
+      </div>
+    </div>
+
+    <div class="gacha-pay-card is-dm">
+      <div class="gacha-pay-title">✦ ダークマターで即時展開</div>
+      <div class="gacha-pay-desc">所持DMのみ消費（累計DM火力倍率は下がりません・10連10%OFF）</div>
+      <div class="gacha-pay-btns">
+        <button type="button" class="btn-ghost gacha-pull-btn" data-gacha-method="dm" data-gacha-count="1" ${canDm1 ? '' : 'disabled'}>
+          <span>1回引く</span><small>${GACHA_DM_COST_1} DM</small>
+        </button>
+        <button type="button" class="btn-ghost gacha-pull-btn is-ten" data-gacha-method="dm" data-gacha-count="10" ${canDm10 ? '' : 'disabled'}>
+          <span>10連引く</span><small>${GACHA_DM_COST_10} DM (SR+確定)</small>
+        </button>
+      </div>
+    </div>
+  `;
+
+  const exchangeList = CHIP_DEFS.filter((d) => d.rarity === 'SSR' || d.rarity === 'SR').sort(
+    (a, b) => RARITY_ORDER[b.rarity] - RARITY_ORDER[a.rarity]
+  );
+  gachaExchangeGrid.innerHTML = exchangeList
+    .map((def) => {
+      const star = g.chips[def.id] ?? 0;
+      const cost = def.rarity === 'SSR' ? CRYSTAL_EXCHANGE_SSR : CRYSTAL_EXCHANGE_SR;
+      const isMax = star >= 5;
+      const canBuy = !isMax && g.coreCrystals >= cost;
+      const color = RARITY_COLOR[def.rarity];
+      return `
+        <div class="gacha-ex-card rarity-${def.rarity}" style="--rarity-color:${color}">
+          <div class="gacha-ex-head">
+            <span class="rarity-pill">${def.rarity}</span>
+            <span class="chip-slot-pill">${CHIP_SLOT_LABELS[def.slot]}</span>
+            <span class="chip-star-text">${formatStars(star)}</span>
+          </div>
+          <div class="gacha-ex-name">${def.name}</div>
+          <div class="gacha-ex-desc">${def.describe(Math.max(1, star))}</div>
+          <button type="button" class="btn-ghost gacha-ex-btn" data-exchange-chip="${def.id}" ${canBuy ? '' : 'disabled'}>
+            ${isMax ? '★5 完凸済み' : `💎 ${cost} で交換`}
+          </button>
+        </div>
+      `;
+    })
+    .join('');
+}
+
+function showGachaRevealResults(): void {
+  if (gachaRevealTimer !== null) {
+    window.clearTimeout(gachaRevealTimer);
+    gachaRevealTimer = null;
+  }
+  gachaRevealStage.classList.add('hidden');
+  gachaRevealResults.classList.remove('hidden');
+  btnGachaSkip.classList.add('hidden');
+  btnGachaClose.classList.remove('hidden');
+
+  const isSingle = pendingGachaResults.length === 1;
+  gachaRevealResults.classList.toggle('is-single', isSingle);
+  gachaRevealResults.innerHTML = pendingGachaResults
+    .map((r, idx) => {
+      const def = CHIP_DEF_MAP[r.chipId];
+      const color = RARITY_COLOR[r.rarity];
+      const statusBadge = r.isNew
+        ? '<span class="reveal-tag is-new">NEW!</span>'
+        : r.crystalsGained > 0
+          ? `<span class="reveal-tag is-crystal">💎 +${r.crystalsGained}結晶</span>`
+          : `<span class="reveal-tag is-up">★${Math.max(1, r.newStar - 1)}→★${r.newStar}</span>`;
+      const extraTag = r.wasPity
+        ? '<span class="reveal-tag is-pity">天井確定</span>'
+        : r.overclockUpgrade
+          ? '<span class="reveal-tag is-oc">⚡昇格!</span>'
+          : '';
+      return `
+        <div class="reveal-card rarity-${r.rarity}" style="--rarity-color:${color};animation-delay:${idx * 45}ms">
+          <div class="reveal-card-top">
+            <span class="rarity-pill">${r.rarity}</span>
+            <span class="chip-slot-pill">${CHIP_SLOT_LABELS[def.slot]}</span>
+          </div>
+          <div class="reveal-card-name">${def.name}</div>
+          <div class="reveal-card-tags">${statusBadge}${extraTag}</div>
+          <div class="reveal-card-desc">${def.describe(r.newStar)}</div>
+        </div>
+      `;
+    })
+    .join('');
+}
+
+function openGachaReveal(results: ChipRollResult[]): void {
+  pendingGachaResults = results;
+  isGachaRevealOpen = true;
+  gachaRevealModal.classList.remove('hidden');
+  gachaRevealStage.classList.remove('hidden');
+  gachaRevealResults.classList.add('hidden');
+  btnGachaSkip.classList.remove('hidden');
+  btnGachaClose.classList.add('hidden');
+
+  const best = results.reduce<ChipRarity>(
+    (acc, r) => (RARITY_ORDER[r.rarity] > RARITY_ORDER[acc] ? r.rarity : acc),
+    'N'
+  );
+  const hasUpgrade = results.some((r) => r.overclockUpgrade);
+  const beamColor = RARITY_COLOR[best];
+  const label =
+    best === 'SSR'
+      ? '✦ GOLDEN SIGNAL DETECTED — SSR!! ✦'
+      : best === 'SR'
+        ? '⚡ HIGH-ENERGY CORE — SR! ⚡'
+        : best === 'R'
+          ? '◆ TACTICAL CORE DEPLOYED — R'
+          : '● ORBITAL CORE CAPSULE OPEN';
+
+  gachaRevealStage.innerHTML = `
+    <div class="capsule-beam" style="--beam-color:${beamColor}"></div>
+    <div class="capsule-pod" style="--beam-color:${beamColor}"></div>
+    <div class="capsule-label" style="color:${beamColor}">${label}</div>
+    ${hasUpgrade ? '<div class="capsule-upgrade-flash">⚡ OVERCLOCK UPGRADE!! ⚡</div>' : ''}
+  `;
+
+  if (gachaRevealTimer !== null) window.clearTimeout(gachaRevealTimer);
+  gachaRevealTimer = window.setTimeout(() => {
+    showGachaRevealResults();
+  }, best === 'SSR' ? 1250 : 950);
+}
+
+function closeGachaReveal(): void {
+  if (gachaRevealTimer !== null) {
+    window.clearTimeout(gachaRevealTimer);
+    gachaRevealTimer = null;
+  }
+  isGachaRevealOpen = false;
+  gachaRevealModal.classList.add('hidden');
+}
+
+function renderChipsTab(state: GameState): void {
+  const g = state.gacha;
+  const sig = JSON.stringify({
+    ch: g.chips,
+    eq: g.equippedChips,
+    f: activeChipFilter
+  });
+  if (sig === lastChipsSignature) return;
+  lastChipsSignature = sig;
+
+  const ownedCount = getChipOwnedCount(g);
+  const bonuses = getChipBonuses(g);
+  const basePct = ownedCount;
+  const m6 = ownedCount >= 6;
+  const m12 = ownedCount >= 12;
+  const m18 = ownedCount >= 18;
+
+  chipsBonusSummary.innerHTML = `
+    <span>所持種類: <strong>${ownedCount}/${CHIP_DEFS.length}</strong>（全項目 +${basePct}%）</span>
+    <span>6種報酬: <strong class="${m6 ? 'stat-credits' : ''}">${m6 ? '✓ 達成 (+3% 火力/CR)' : '未達成'}</strong></span>
+    <span>12種報酬: <strong class="${m12 ? 'stat-credits' : ''}">${m12 ? '✓ 達成 (+5% 防衛/Drop)' : '未達成'}</strong></span>
+    <span>18種報酬: <strong class="${m18 ? 'stat-credits' : ''}">${m18 ? '✓ 達成 (+5% 攻防 / +8% DM)' : '未達成'}</strong></span>
+    <span>総合火力補正: <strong>×${bonuses.flagshipPowerMult.toFixed(2)}</strong></span>
+  `;
+
+  const slots: ChipSlot[] = ['flagship', 'drone', 'defense'];
+  chipsSlotsRow.innerHTML = slots
+    .map((slot) => {
+      const eqId = g.equippedChips[slot];
+      const def = eqId ? CHIP_DEF_MAP[eqId] : null;
+      const star = eqId ? (g.chips[eqId] ?? 1) : 0;
+      const color = def ? RARITY_COLOR[def.rarity] : '#475569';
+      return `
+        <div class="chip-slot-card ${def ? `rarity-${def.rarity}` : 'is-empty'}" style="--rarity-color:${color}">
+          <div class="chip-slot-head">
+            <span class="chip-slot-title">${CHIP_SLOT_LABELS[slot]}スロット</span>
+            ${def ? `<span class="rarity-pill">${def.rarity}</span>` : '<span class="chip-empty-tag">空き</span>'}
+          </div>
+          ${
+            def
+              ? `
+                <div class="chip-slot-name">${def.name} <span class="chip-star-text">${formatStars(star)}</span></div>
+                <div class="chip-slot-desc">${def.describe(star)}</div>
+                <button type="button" class="btn-ghost chip-unequip-btn" data-unequip-slot="${slot}">外す</button>
+              `
+              : '<div class="chip-slot-desc">下の所持チップから1つ装備できます</div>'
+          }
+        </div>
+      `;
+    })
+    .join('');
+
+  const filtered = CHIP_DEFS.filter((d) => activeChipFilter === 'all' || d.slot === activeChipFilter).sort((a, b) => {
+    const ownedA = (g.chips[a.id] ?? 0) > 0 ? 1 : 0;
+    const ownedB = (g.chips[b.id] ?? 0) > 0 ? 1 : 0;
+    if (ownedA !== ownedB) return ownedB - ownedA;
+    return RARITY_ORDER[b.rarity] - RARITY_ORDER[a.rarity];
+  });
+
+  chipsGrid.innerHTML = filtered
+    .map((def) => {
+      const star = g.chips[def.id] ?? 0;
+      const owned = star > 0;
+      const equipped = g.equippedChips[def.slot] === def.id;
+      const color = RARITY_COLOR[def.rarity];
+      return `
+        <div class="chip-card rarity-${def.rarity} ${owned ? '' : 'is-locked'} ${equipped ? 'is-equipped' : ''}" style="--rarity-color:${color}">
+          <div class="chip-card-head">
+            <span class="rarity-pill">${def.rarity}</span>
+            <span class="chip-slot-pill">${CHIP_SLOT_LABELS[def.slot]}</span>
+            <span class="chip-star-text">${formatStars(star)}</span>
+          </div>
+          <div class="chip-card-name">${def.name}</div>
+          <div class="chip-card-desc">${def.describe(Math.max(1, star))}</div>
+          <button type="button" class="btn-ghost chip-equip-btn ${equipped ? 'is-equipped' : ''}" data-equip-chip="${def.id}" ${!owned || equipped ? 'disabled' : ''}>
+            ${equipped ? '★ 装備中' : owned ? '装備する' : '未所持'}
+          </button>
+        </div>
+      `;
+    })
+    .join('');
 }
 
 function renderSkinTab(state: GameState): void {
@@ -1058,6 +1410,12 @@ function setModulesOpen(open: boolean): void {
     if (activeModuleTab === 'skins') {
       lastSkinSignature = '';
       renderSkinTab(latestState);
+    } else if (activeModuleTab === 'gacha') {
+      lastGachaSignature = '';
+      renderGachaTab(latestHud, latestState);
+    } else if (activeModuleTab === 'chips') {
+      lastChipsSignature = '';
+      renderChipsTab(latestState);
     }
   }
 }
@@ -1151,7 +1509,89 @@ dockCodex.addEventListener('click', () => setCodexOpen(!isCodexOpen));
 dockStats.addEventListener('click', () => setStatsOpen(!isStatsOpen));
 
 tabBtnModules.addEventListener('click', () => setModuleTab('modules'));
+tabBtnGacha.addEventListener('click', () => setModuleTab('gacha'));
+tabBtnChips.addEventListener('click', () => setModuleTab('chips'));
 tabBtnSkins.addEventListener('click', () => setModuleTab('skins'));
+
+gachaPullGrid.addEventListener('click', (e) => {
+  const btn = (e.target as HTMLElement).closest<HTMLButtonElement>('[data-gacha-method]');
+  if (!btn || btn.disabled) return;
+  const method = btn.dataset.gachaMethod as GachaPayMethod | undefined;
+  const count = btn.dataset.gachaCount === '10' ? 10 : 1;
+  if (!method) return;
+  const results = game.pullGacha(method, count);
+  if (results && results.length > 0) {
+    lastGachaSignature = '';
+    lastChipsSignature = '';
+    openGachaReveal(results);
+  }
+});
+
+gachaExchangeGrid.addEventListener('click', (e) => {
+  const btn = (e.target as HTMLElement).closest<HTMLButtonElement>('[data-exchange-chip]');
+  if (!btn || btn.disabled) return;
+  const chipId = btn.dataset.exchangeChip as ChipId | undefined;
+  if (!chipId) return;
+  const prevStar = latestState?.gacha.chips[chipId] ?? 0;
+  const ok = game.exchangeChip(chipId);
+  if (ok) {
+    lastGachaSignature = '';
+    lastChipsSignature = '';
+    const def = CHIP_DEF_MAP[chipId];
+    const newStar = Math.min(5, prevStar + 1);
+    openGachaReveal([
+      {
+        chipId,
+        rarity: def.rarity,
+        slot: def.slot,
+        isNew: prevStar === 0,
+        newStar,
+        crystalsGained: 0,
+        wasPity: false,
+        overclockUpgrade: false
+      }
+    ]);
+  }
+});
+
+chipsSlotsRow.addEventListener('click', (e) => {
+  const btn = (e.target as HTMLElement).closest<HTMLButtonElement>('[data-unequip-slot]');
+  const slot = btn?.dataset.unequipSlot as ChipSlot | undefined;
+  if (!slot) return;
+  game.unequipChip(slot);
+  lastChipsSignature = '';
+  if (latestState) renderChipsTab(latestState);
+});
+
+chipsFilterRow.addEventListener('click', (e) => {
+  const btn = (e.target as HTMLElement).closest<HTMLButtonElement>('[data-chip-filter]');
+  const filter = btn?.dataset.chipFilter as 'all' | ChipSlot | undefined;
+  if (!filter) return;
+  activeChipFilter = filter;
+  chipsFilterRow.querySelectorAll<HTMLButtonElement>('[data-chip-filter]').forEach((b) => {
+    b.classList.toggle('is-active', b.dataset.chipFilter === filter);
+  });
+  lastChipsSignature = '';
+  if (latestState) renderChipsTab(latestState);
+});
+
+chipsGrid.addEventListener('click', (e) => {
+  const btn = (e.target as HTMLElement).closest<HTMLButtonElement>('[data-equip-chip]');
+  if (!btn || btn.disabled) return;
+  const chipId = btn.dataset.equipChip as ChipId | undefined;
+  if (!chipId) return;
+  game.equipChip(chipId);
+  lastChipsSignature = '';
+  if (latestState) renderChipsTab(latestState);
+});
+
+btnGachaSkip.addEventListener('click', () => showGachaRevealResults());
+btnGachaClose.addEventListener('click', () => closeGachaReveal());
+gachaRevealModal.addEventListener('click', (e) => {
+  if (e.target === gachaRevealModal && btnGachaClose && !btnGachaClose.classList.contains('hidden')) {
+    closeGachaReveal();
+  }
+});
 skinHullGrid.addEventListener('click', (e) => {
   const btn = (e.target as HTMLElement).closest<HTMLButtonElement>('[data-hull-id]');
   if (!btn || btn.disabled) return;
@@ -1175,6 +1615,10 @@ skinPaletteGrid.addEventListener('click', (e) => {
 
 window.addEventListener('keydown', (e) => {
   if (e.key === 'Escape') {
+    if (isGachaRevealOpen) {
+      closeGachaReveal();
+      return;
+    }
     if (isDrawerOpen) setDrawerOpen(false);
     if (isStatsOpen) setStatsOpen(false);
     if (isCodexOpen) setCodexOpen(false);
@@ -1461,6 +1905,10 @@ function renderHud(hud: HudSnapshot, state: GameState): void {
     renderModuleModal(hud, state);
     if (activeModuleTab === 'skins') {
       renderSkinTab(state);
+    } else if (activeModuleTab === 'gacha') {
+      renderGachaTab(hud, state);
+    } else if (activeModuleTab === 'chips') {
+      renderChipsTab(state);
     }
   }
   if (isAchOpen) {
@@ -1477,9 +1925,10 @@ function renderHud(hud: HudSnapshot, state: GameState): void {
   }
 
   btnDmLab.classList.toggle('has-ready', hud.canAffordAnyResearch);
-  btnModules.classList.toggle('has-ready', hud.canAffordAnyModule);
+  btnModules.classList.toggle('has-ready', hud.canAffordAnyModule || hud.coreTickets >= 1);
   dockDm.classList.toggle('has-ready', hud.canAffordAnyResearch);
-  dockModules.classList.toggle('has-ready', hud.canAffordAnyModule);
+  dockModules.classList.toggle('has-ready', hud.canAffordAnyModule || hud.coreTickets >= 1);
+  tabBtnGacha.classList.toggle('has-ready', hud.coreTickets >= 1);
 
   uiDmWrap.classList.toggle('hidden', hud.totalDarkMatter <= 0 && hud.darkMatter <= 0);
   if (hud.totalDarkMatter > 0 || hud.darkMatter > 0) {
@@ -1662,6 +2111,11 @@ function showOfflineModal(report: OfflineRewardReport): void {
     <div class="data-row"><span>回収：プラズマ結晶</span><strong style="color:#fdba74">+${formatNumber(report.materialsEarned.plasma)}</strong></div>
     <div class="data-row"><span>回収：クロノ結晶</span><strong style="color:#67e8f9">+${formatNumber(report.materialsEarned.chrono)}</strong></div>
     <div class="data-row"><span>回収：星核フラグメント</span><strong style="color:#fda4af">+${formatNumber(report.materialsEarned.starcore)}</strong></div>
+    ${
+      (report.ticketsEarned ?? 0) > 0
+        ? `<div class="data-row"><span>回収：コア補給券</span><strong style="color:#facc15">+${formatNumber(report.ticketsEarned ?? 0)} 枚</strong></div>`
+        : ''
+    }
   `;
   offlineModalEl.classList.remove('hidden');
 }

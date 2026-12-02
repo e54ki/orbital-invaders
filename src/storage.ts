@@ -9,6 +9,7 @@ import {
   createEmptyMaterials
 } from './config';
 import { FLAGSHIP_HULL_IDS, FLAGSHIP_PALETTE_IDS, sanitizeCommanderName } from './flagshipSkins';
+import { createDefaultGachaState, normalizeGachaState } from './gacha';
 import type {
   AnomalyKind,
   CodexData,
@@ -82,6 +83,7 @@ export function createDefaultState(): GameState {
     tutorialStep: 0,
     tutorialSkipped: false,
     codex: createDefaultCodex(),
+    gacha: createDefaultGachaState(),
     achievements: [],
     achievementStats: createDefaultAchievementStats(),
     credits: 0,
@@ -271,6 +273,11 @@ export function normalizeGameState(rawParsed: unknown): GameState {
         ? 6
         : 0;
   const tutorialSkipped = Boolean(parsed.tutorialSkipped);
+  const gacha = normalizeGachaState(parsed.gacha);
+  if (alreadyVeteran && !gacha.welcomeBonusGranted) {
+    gacha.coreTickets += 10;
+    gacha.welcomeBonusGranted = true;
+  }
 
   return {
     ...base,
@@ -280,6 +287,7 @@ export function normalizeGameState(rawParsed: unknown): GameState {
     flagshipPalette,
     tutorialStep,
     tutorialSkipped,
+    gacha,
     achievements,
     achievementStats,
     wave,

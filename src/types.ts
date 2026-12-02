@@ -182,6 +182,97 @@ export type FlagshipPaletteId =
   | 'stealth'
   | 'prism';
 
+export type ChipSlot = 'flagship' | 'drone' | 'defense';
+
+export type ChipRarity = 'N' | 'R' | 'SR' | 'SSR';
+
+export type ChipId =
+  | 'fs_n_power'
+  | 'fs_r_rapid'
+  | 'fs_r_beam'
+  | 'fs_sr_crit'
+  | 'fs_sr_module'
+  | 'fs_ssr_omega'
+  | 'dr_n_intercept'
+  | 'dr_r_armor'
+  | 'dr_r_assault'
+  | 'dr_sr_ciws'
+  | 'dr_sr_salvage'
+  | 'dr_ssr_aegis'
+  | 'df_n_hull'
+  | 'df_r_regen'
+  | 'df_r_credit'
+  | 'df_sr_fortress'
+  | 'df_sr_overclock'
+  | 'df_ssr_bastion';
+
+export type GachaPayMethod = 'ticket' | 'material' | 'dm';
+
+export interface ChipDef {
+  id: ChipId;
+  slot: ChipSlot;
+  rarity: ChipRarity;
+  name: string;
+  shortTag: string;
+  describe: (star: number) => string;
+}
+
+export interface GachaState {
+  coreTickets: number;
+  coreCrystals: number;
+  pity: number;
+  totalPulls: number;
+  chips: Partial<Record<ChipId, number>>; // 1..5 star level
+  equippedChips: Record<ChipSlot, ChipId | null>;
+  runTicketClearedWave: number;
+  welcomeBonusGranted: boolean;
+}
+
+export interface ChipRollResult {
+  chipId: ChipId;
+  rarity: ChipRarity;
+  slot: ChipSlot;
+  isNew: boolean;
+  newStar: number;
+  crystalsGained: number;
+  wasPity: boolean;
+  overclockUpgrade: boolean;
+}
+
+export interface ChipBonusSummary {
+  ownedCount: number;
+  // Flagship
+  flagshipPowerMult: number;
+  fireRateMult: number;
+  beamDamageMult: number;
+  beamCooldownMult: number;
+  critChanceAdd: number;
+  critMultAdd: number;
+  modulePowerMult: number;
+  moduleCooldownMult: number;
+  moduleProcChanceAdd: number;
+  bossDamageMult: number;
+  // Drone
+  droneInterceptMult: number;
+  droneHpMult: number;
+  droneRespawnMult: number;
+  droneAttackMult: number;
+  droneAttackCooldownMult: number;
+  droneInterceptCooldownMult: number;
+  droneRegenMult: number;
+  // Defense
+  defenseHpMult: number;
+  defenseRegenMult: number;
+  defenseDamageTakenMult: number;
+  regenJamMult: number;
+  // Economy / utility
+  creditMult: number;
+  dropMult: number;
+  grabRadiusMult: number;
+  dmMult: number;
+  overclockDurationMult: number;
+}
+
 export interface GameState {
   commanderName: string;
   flagshipHull: FlagshipHullId;
@@ -189,6 +280,7 @@ export interface GameState {
   tutorialStep: number; // 0..5 active, 6 = completed
   tutorialSkipped: boolean;
   codex: CodexData;
+  gacha: GachaState;
   achievements: string[];
   achievementStats: AchievementStats;
   credits: number;
@@ -471,6 +563,7 @@ export interface OfflineRewardReport {
   estimatedKills: number;
   creditsEarned: number;
   materialsEarned: MaterialInventory;
+  ticketsEarned?: number;
 }
 
 export interface HudSnapshot {
@@ -520,6 +613,8 @@ export interface HudSnapshot {
   commanderRankColor: string;
   activeSupplyEventLabel: string | null;
   tutorialProgressText: string;
+  coreTickets: number;
+  canPullGacha: boolean;
   pendingDarkMatter: number;
   waveBanner: string;
   cannonTier: number;

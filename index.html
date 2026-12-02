@@ -242,22 +242,43 @@
   </div>
 
   <!-- Flagship Special Weapon Modules Modal -->
-  <div id="module-modal" class="modal-backdrop hidden" role="dialog" aria-modal="true" aria-label="旗艦兵装とカスタム">
+  <div id="module-modal" class="modal-backdrop hidden" role="dialog" aria-modal="true" aria-label="旗艦兵装・ガチャ・カスタム">
     <div class="modal-dialog">
       <div class="modal-head">
         <div>
-          <div class="modal-title">旗艦 兵装 ＆ 外観カスタム</div>
-          <div class="modal-sub">特殊兵装の装備・強化と、旗艦フォルム＆カラーの着せ替え（転生後も永続保持）</div>
+          <div class="modal-title">旗艦 兵装 ＆ 軌道ガチャ ＆ カスタム</div>
+          <div class="modal-sub">特殊兵装・戦術AIチップガチャ・旗艦フォルム＆カラー（すべて転生後も永続保持）</div>
         </div>
         <button id="btn-close-modules" class="btn-ghost" type="button">閉じる (Esc)</button>
       </div>
       <div class="modal-tabs" role="tablist">
         <button id="tab-btn-modules" class="modal-tab-btn is-active" type="button" role="tab">⚡ 特殊兵装</button>
+        <button id="tab-btn-gacha" class="modal-tab-btn" type="button" role="tab">🎲 軌道ガチャ</button>
+        <button id="tab-btn-chips" class="modal-tab-btn" type="button" role="tab">🧩 AIチップ</button>
         <button id="tab-btn-skins" class="modal-tab-btn" type="button" role="tab">🚀 旗艦カスタム</button>
       </div>
       <div id="tab-panel-modules">
         <div id="module-modal-summary" class="codex-summary"></div>
         <div id="module-grid" class="module-grid"></div>
+      </div>
+      <div id="tab-panel-gacha" class="hidden">
+        <div id="gacha-status-bar" class="codex-summary"></div>
+        <div id="gacha-banner-box" class="gacha-banner-box"></div>
+        <div id="gacha-pull-grid" class="gacha-pull-grid"></div>
+        <div class="skin-section-title">💎 コア結晶 確定交換ショップ（★5完凸後の重複チップで交換）</div>
+        <div id="gacha-exchange-grid" class="gacha-exchange-grid"></div>
+      </div>
+      <div id="tab-panel-chips" class="hidden">
+        <div id="chips-bonus-summary" class="codex-summary"></div>
+        <div class="skin-section-title">装備中の戦術AIチップ（3スロット：旗艦 / ドローン / 防衛ライン）</div>
+        <div id="chips-slots-row" class="chips-slots-row"></div>
+        <div id="chips-filter-row" class="chips-filter-row">
+          <button type="button" class="cat-tab is-active" data-chip-filter="all">すべて (18)</button>
+          <button type="button" class="cat-tab" data-chip-filter="flagship">旗艦 (6)</button>
+          <button type="button" class="cat-tab" data-chip-filter="drone">ドローン (6)</button>
+          <button type="button" class="cat-tab" data-chip-filter="defense">防衛ライン (6)</button>
+        </div>
+        <div id="chips-grid" class="chips-grid"></div>
       </div>
       <div id="tab-panel-skins" class="hidden">
         <div id="skin-preview-box" class="skin-preview-box"></div>
@@ -265,6 +286,18 @@
         <div id="skin-hull-grid" class="skin-grid"></div>
         <div class="skin-section-title">装甲＆レーザーカラー（全8種・見た目専用）</div>
         <div id="skin-palette-grid" class="skin-grid"></div>
+      </div>
+    </div>
+  </div>
+
+  <!-- Gacha Reveal Overlay -->
+  <div id="gacha-reveal-modal" class="modal-backdrop hidden" role="dialog" aria-modal="true" aria-label="軌道コア・カプセル展開">
+    <div class="gacha-reveal-dialog">
+      <div id="gacha-reveal-stage" class="gacha-reveal-stage"></div>
+      <div id="gacha-reveal-results" class="gacha-reveal-results hidden"></div>
+      <div class="gacha-reveal-actions">
+        <button id="btn-gacha-skip" class="btn-ghost" type="button">スキップ</button>
+        <button id="btn-gacha-close" class="btn-primary hidden" type="button">OK（閉じる）</button>
       </div>
     </div>
   </div>
