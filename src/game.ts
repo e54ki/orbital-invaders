@@ -823,7 +823,7 @@ export class OrbitalInvadersGame {
     }
 
     this.addShake(isCrit ? 4.5 : 2.5, 0.1);
-    this.sound.playTone(isCrit ? 1280 : 980, 0.09, 'sawtooth', 0.065);
+    this.sound.playSnipeShot(isCrit);
   }
 
   public triggerOrbitalBeam(): void {
@@ -881,7 +881,7 @@ export class OrbitalInvadersGame {
         }
       }
     }
-    this.sound.playTone(140, 0.35, 'sawtooth', 0.08);
+    this.sound.playOrbitalBeam();
     this.emitHud();
   }
 
@@ -957,7 +957,7 @@ export class OrbitalInvadersGame {
       }
     }
 
-    this.sound.playTone(880, 0.1, 'sine', 0.06);
+    this.sound.playUpgrade();
     saveGameState(this.state);
     this.emitHud();
   }
@@ -1233,7 +1233,7 @@ export class OrbitalInvadersGame {
     this.snipeCooldown = 0;
     this.lastFormation = null;
     this.startWave(1);
-    this.sound.playTone(660, 0.25, 'sine', 0.08);
+    this.sound.playPrestige();
     saveGameState(this.state);
     this.emitHud();
   }
@@ -1874,7 +1874,13 @@ export class OrbitalInvadersGame {
       color: meta.color,
       life: 1.05
     });
-    this.sound.playTone(drop.material === 'plasma' ? 1180 : drop.material === 'quantum' ? 980 : 820, 0.1, 'sine', 0.06);
+    this.sound.playDropCollect(
+      drop.material === 'starcore' || drop.material === 'chrono'
+        ? 'epic'
+        : drop.material === 'plasma' || drop.material === 'quantum'
+          ? 'rare'
+          : 'common'
+    );
     this.saveDirty = true;
   }
 
@@ -2247,7 +2253,7 @@ export class OrbitalInvadersGame {
         volleyId
       });
     }
-    this.sound.playTone(manualTarget !== null ? 760 : 560, 0.065, 'triangle', manualTarget !== null ? 0.065 : 0.05);
+    this.sound.playPlayerShot(manualTarget !== null);
   }
 
   private countBulletsOfKind(kind: EnemyBulletKind): number {
@@ -2760,7 +2766,7 @@ export class OrbitalInvadersGame {
         color: eb.kind === 'heavyMissile' ? '#fde047' : labelColor,
         life: 0.62
       });
-      this.sound.playTone(eb.kind === 'heavyMissile' ? 1120 : 980, 0.06, 'sine', 0.048);
+      this.sound.playIntercept();
       this.enemyBullets.splice(bulletIndex, 1);
       return true;
     }
@@ -3281,11 +3287,12 @@ export class OrbitalInvadersGame {
       color: '#fde047',
       life: 0.85
     });
-    this.sound.playTone(
-      enemy.bossTier ? 160 : 320,
-      enemy.bossTier ? 0.24 : 0.09,
-      'sawtooth',
-      enemy.bossTier ? 0.08 : 0.055
+    this.sound.playExplosion(
+      enemy.bossTier
+        ? 'boss'
+        : enemy.type === 'aegis' || enemy.type === 'commander' || enemy.type === 'hacker' || enemy.isBonus
+          ? 'medium'
+          : 'small'
     );
     return true;
   }
