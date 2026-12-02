@@ -1212,6 +1212,7 @@ export class OrbitalInvadersGame {
     this.meteors = [];
     this.meteorSpawnRemaining = 0;
     this.resonanceZone = null;
+    this.pendingOfflineReport = null;
     this.shieldRegenJamTimer = 0;
     this.commandOrderCooldown = 3.5;
     this.releaseHackedDrones();
@@ -1362,6 +1363,7 @@ export class OrbitalInvadersGame {
     this.meteors = [];
     this.meteorSpawnRemaining = 0;
     this.resonanceZone = null;
+    this.pendingOfflineReport = null;
     this.shieldRegenJamTimer = 0;
     this.commandOrderCooldown = 3.5;
     this.releaseHackedDrones();
@@ -2920,6 +2922,7 @@ export class OrbitalInvadersGame {
     this.meteors = [];
     this.meteorSpawnRemaining = 0;
     this.resonanceZone = null;
+    this.pendingOfflineReport = null;
     this.shieldRegenJamTimer = 0;
     this.commandOrderCooldown = 3.5;
     this.releaseHackedDrones();

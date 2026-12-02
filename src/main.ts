@@ -188,7 +188,6 @@ let isFirstPlayMode = false;
 let isLaunchingFromTitle = false;
 const btnSfx = mustGetEl<HTMLButtonElement>('btn-sfx');
 const btnBgm = mustGetEl<HTMLButtonElement>('btn-bgm');
-const btnReset = mustGetEl<HTMLButtonElement>('btn-reset');
 const categoryTabsEl = mustGetEl<HTMLElement>('category-tabs');
 const buyModeGroupEl = mustGetEl<HTMLElement>('buy-mode-group');
 const upgradeListEl = mustGetEl<HTMLElement>('upgrade-list');
@@ -1615,12 +1614,15 @@ uiHoldPill.addEventListener('click', () => game.toggleWaveHold());
 btnPrestige.addEventListener('click', () => game.prestige());
 btnSfx.addEventListener('click', () => game.toggleSfx());
 btnBgm.addEventListener('click', () => game.cycleBgm());
-btnReset.addEventListener('click', () => game.reset());
 btnModalSfx.addEventListener('click', () => game.toggleSfx());
 btnModalBgm.addEventListener('click', () => game.cycleBgm());
 btnModalReset.addEventListener('click', () => {
-  setSettingsOpen(false);
+  if (!window.confirm('セーブデータをすべて初期化してタイトル画面へ戻りますか？\n（この操作は取り消せません）')) {
+    return;
+  }
   game.reset();
+  setSettingsOpen(false);
+  openTitleScreen();
 });
 
 // Save Export & Import handlers
