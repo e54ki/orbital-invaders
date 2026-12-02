@@ -2,90 +2,95 @@ export type BgmMode = 'normal' | 'chill' | 'boss' | 'overclock';
 
 const SECTOR_KEY_OFFSETS = [0, 2, 5, -2, 3] as const;
 
-// 8-bar (A + B section) Sci-Fi Space Shooter (A Dorian / cosmic) chord progressions in MIDI offsets relative to A
+// 8-bar Epic Space Battle (A Minor / Heroic Sci-Fi Orchestra) chord progressions in MIDI offsets relative to A
 const NORMAL_CHORDS: readonly (readonly number[])[] = [
-  // Section A: Cosmic Space Shooter (Am9 -> D9 -> Fmaj7 -> G6)
-  [0, 3, 7, 14], // Am9
-  [-7, -3, 0, 5], // D9 (Dorian F# = classic SF space feel!)
-  [-4, 0, 4, 7], // Fmaj7
-  [-2, 2, 7, 10], // G6
-  // Section B: Orbital Lift-off (Dm9 -> Em7 -> Fmaj7 -> E7sus4)
-  [-7, -4, 0, 7], // Dm9
-  [-5, -2, 2, 7], // Em7
-  [-4, 0, 4, 11], // Fmaj7#11 shimmer
-  [-5, 0, 2, 7] // E7sus4 -> resolves into Am
+  // Section A: Fleet Launch — Am -> F -> C -> G (Classic Heroic Space Opera)
+  [0, 3, 7, 12], // Am
+  [-4, 0, 3, 8], // Fmaj7
+  [-9, -5, -2, 3], // Cadd9
+  [-2, 2, 5, 10], // Gsus4 -> G
+  // Section B: Deep Space Charge — Dm -> Am -> F -> E7
+  [-7, -4, 0, 5], // Dm7
+  [0, 3, 7, 12], // Am
+  [-4, 0, 3, 8], // Fmaj7
+  [-5, -1, 2, 7] // E7 -> resolves heroically into Am
 ];
 
 const BOSS_CHORDS: readonly (readonly number[])[] = [
-  // Section A: Tense Sci-Fi Boss (Am -> Fm -> Dm -> E7)
+  // Section A: Dreadnought Assault — Am -> Fm -> Dm -> E7
   [0, 3, 7, 12],
   [-4, -1, 3, 8],
   [-7, -4, 0, 5],
   [-5, -1, 2, 7],
-  // Section B: Escalation (Am -> Bb -> Dm -> E7)
+  // Section B: Final Stand — Am -> Bb -> F -> E7
   [0, 3, 7, 12],
   [1, 5, 8, 13],
-  [-7, -4, 0, 5],
+  [-4, 0, 3, 8],
   [-5, -1, 2, 7]
 ];
 
-const NORMAL_BASS = [0, -7, -4, -2, -7, -5, -4, -5] as const;
-const BOSS_BASS = [0, -4, -7, -5, 0, 1, -7, -5] as const;
+const NORMAL_BASS = [0, -4, -9, -2, -7, 0, -4, -5] as const;
+const BOSS_BASS = [0, -4, -7, -5, 0, 1, -4, -5] as const;
 
-// 128-step (8-bar, 16th-note) Retro Sci-Fi Space Shooter lead melodies (semitones from A4 = MIDI 69)
+// 128-step (8-bar, 16th-note) Heroic Space Battle Brass/Horn Lead (semitones from A4 = MIDI 69)
 const NORMAL_LEAD: readonly (number | null)[] = [
-  // Bar 1 (Am9)
-  0, null, 7, null, 12, null, 14, 12, 9, null, 7, null, 12, null, null, null,
-  // Bar 2 (D9 - Dorian F# = +9 gives iconic SF lift!)
-  9, null, 12, 14, 17, null, 14, 12, 9, null, 7, 9, 12, null, 7, null,
-  // Bar 3 (Fmaj7)
-  8, null, 12, null, 16, null, 14, 12, 11, null, 12, 14, 16, null, 12, null,
-  // Bar 4 (G6)
-  14, null, 12, 10, 7, null, 10, 12, 14, null, 17, 14, 12, null, 7, null,
-  // Bar 5 (Dm9 - Section B soaring orbital theme)
-  14, null, 17, null, 19, null, 17, 14, 12, null, 14, 12, 9, null, null, null,
-  // Bar 6 (Em7)
-  16, null, 19, null, 21, null, 19, 16, 14, null, 16, 14, 12, null, null, null,
-  // Bar 7 (Fmaj7#11 cosmic climax)
-  19, null, 16, 14, 12, null, 16, 19, 23, null, 19, 16, 14, null, 12, null,
-  // Bar 8 (E7sus4 -> warp turnaround)
-  14, null, 12, 11, 7, null, 11, 14, 16, 14, 16, 19, 21, null, 16, null
+  // Bar 1 (Am — bold heroic brass fanfare)
+  0, null, null, null, 7, null, null, 5, 3, null, null, null, 7, null, 12, null,
+  // Bar 2 (F — soaring sustained fifths)
+  8, null, null, null, 12, null, 10, null, 8, null, 7, null, 5, null, null, null,
+  // Bar 3 (C — bright orbital ascent)
+  3, null, null, null, 7, null, 10, null, 12, null, null, 14, 15, null, 12, null,
+  // Bar 4 (G — triumphant cadence)
+  14, null, null, null, 12, null, 10, null, 7, null, null, null, null, null, 5, 7,
+  // Bar 5 (Dm — dramatic B-section swell)
+  10, null, null, null, 12, null, 14, null, 17, null, null, 15, 14, null, 12, null,
+  // Bar 6 (Am — heroic leap)
+  12, null, null, null, 15, null, 14, null, 12, null, 10, null, 7, null, null, null,
+  // Bar 7 (F — climax high brass)
+  12, null, 14, null, 15, null, 17, null, 19, null, null, 17, 15, null, 14, null,
+  // Bar 8 (E7 — dramatic turnaround into Bar 1)
+  16, null, null, null, 15, null, 14, null, 11, null, 12, null, 14, null, 16, null
 ];
 
 const BOSS_LEAD: readonly (number | null)[] = [
-  // Bar 1 (Am)
-  0, 0, 3, 0, 7, null, 6, 3, 0, 0, 7, 6, 12, null, 11, 7,
-  // Bar 2 (Fm)
-  8, 8, 11, 8, 12, null, 11, 8, 7, null, 8, 7, 3, null, 6, null,
-  // Bar 3 (Dm)
-  5, 5, 8, 5, 12, null, 10, 8, 5, 8, 10, 12, 14, null, 12, 8,
-  // Bar 4 (E7)
-  11, null, 12, 11, 7, null, 4, 7, 11, 12, 14, 15, 16, null, 11, null,
-  // Bar 5 (Am high)
-  12, 12, 15, 12, 19, null, 18, 15, 12, 15, 18, 19, 24, null, 23, 19,
-  // Bar 6 (Bb Neapolitan tension!)
-  13, 13, 17, 13, 20, null, 17, 13, 12, null, 13, 12, 8, null, 7, null,
-  // Bar 7 (Dm)
-  14, 14, 17, 14, 20, null, 17, 14, 12, 14, 17, 19, 20, null, 17, 14,
-  // Bar 8 (E7 frantic run)
-  16, 15, 14, 12, 11, 12, 14, 16, 19, 18, 16, 14, 16, null, 19, null
+  // Bar 1 (Am — menacing imperial horns)
+  0, null, 3, null, 7, null, null, 6, 3, null, 0, null, 7, null, 12, null,
+  // Bar 2 (Fm — dark tension)
+  8, null, null, 11, 12, null, 11, null, 8, null, 7, null, 3, null, 6, null,
+  // Bar 3 (Dm — relentless charge)
+  5, null, 8, null, 12, null, 10, null, 8, null, 10, 12, 14, null, 12, null,
+  // Bar 4 (E7 — rising brass threat)
+  11, null, null, 12, 11, null, 7, null, 11, null, 14, null, 16, null, 11, null,
+  // Bar 5 (Am high — full fleet clash)
+  12, null, 15, null, 19, null, null, 18, 15, null, 12, null, 19, null, 24, null,
+  // Bar 6 (Bb Neapolitan — epic dark climax)
+  13, null, null, 17, 20, null, 17, null, 13, null, 12, null, 8, null, 7, null,
+  // Bar 7 (F — desperate heroism)
+  12, null, 15, null, 17, null, 19, null, 20, null, 19, null, 17, null, 15, null,
+  // Bar 8 (E7 — climactic flourish)
+  16, null, 15, 14, 12, null, 14, 15, 16, null, 19, null, 23, null, 19, null
 ];
 
 function midiToFreq(midi: number): number {
   return 440 * Math.pow(2, (midi - 69) / 12);
 }
 
-// Create authentic NES/Famicom pulse PeriodicWave (duty = 0.25 or 0.125)
-function createPulseWave(ctx: AudioContext, duty: number): PeriodicWave {
-  const harmonics = 32;
-  const real = new Float32Array(harmonics + 1);
-  const imag = new Float32Array(harmonics + 1);
-  for (let n = 1; n <= harmonics; n++) {
-    // Fourier series of pulse wave with given duty cycle
-    real[n] = (2 / (n * Math.PI)) * Math.sin(n * Math.PI * duty);
-    imag[n] = 0;
+// Procedural lush stereo space-hall reverb impulse response
+function createSpaceReverbImpulse(ctx: AudioContext, durationSec = 2.1, decay = 2.8): AudioBuffer {
+  const length = Math.floor(ctx.sampleRate * durationSec);
+  const buffer = ctx.createBuffer(2, length, ctx.sampleRate);
+  for (let ch = 0; ch < 2; ch++) {
+    const data = buffer.getChannelData(ch);
+    let lp = 0;
+    for (let i = 0; i < length; i++) {
+      const t = i / length;
+      const env = Math.pow(1 - t, decay) * Math.min(1, i / (ctx.sampleRate * 0.015));
+      const white = Math.random() * 2 - 1;
+      lp = lp * 0.68 + white * 0.32; // Warm cosmic hall tail
+      data[i] = lp * env;
+    }
   }
-  return ctx.createPeriodicWave(real, imag, { disableNormalization: false });
+  return buffer;
 }
 
 export class SoundEngine {
@@ -100,8 +105,7 @@ export class SoundEngine {
   private bgmDuckGain: GainNode | null = null;
   private bgmFilter: BiquadFilterNode | null = null;
   private bgmEchoSend: GainNode | null = null;
-  private pulse25Wave: PeriodicWave | null = null;
-  private pulse125Wave: PeriodicWave | null = null;
+  private bgmReverbSend: GainNode | null = null;
   private noiseBuffer: AudioBuffer | null = null;
   private bgmTimerId: number | null = null;
   private bgmNextStepTime = 0;
@@ -133,22 +137,17 @@ export class SoundEngine {
 
   private ensureNoiseBuffer(ctx: AudioContext): AudioBuffer {
     if (this.noiseBuffer) return this.noiseBuffer;
-    const len = Math.floor(ctx.sampleRate * 0.2);
+    const len = Math.floor(ctx.sampleRate * 0.6);
     const buffer = ctx.createBuffer(1, len, ctx.sampleRate);
     const data = buffer.getChannelData(0);
-    // Stepped 8-bit LFSR-style noise crunch
-    let hold = 0;
     for (let i = 0; i < len; i++) {
-      if (i % 4 === 0) hold = Math.random() < 0.5 ? 1 : -1;
-      data[i] = hold;
+      data[i] = Math.random() * 2 - 1;
     }
     this.noiseBuffer = buffer;
     return buffer;
   }
 
   private ensureBgmNodes(ctx: AudioContext): void {
-    if (!this.pulse25Wave) this.pulse25Wave = createPulseWave(ctx, 0.25);
-    if (!this.pulse125Wave) this.pulse125Wave = createPulseWave(ctx, 0.125);
     if (this.bgmMasterGain && this.bgmDuckGain && this.bgmFilter) return;
 
     const master = ctx.createGain();
@@ -158,13 +157,13 @@ export class SoundEngine {
 
     filter.type = 'lowpass';
     filter.frequency.value = this.getTargetFilterFreq();
-    filter.Q.value = 0.7;
+    filter.Q.value = 0.65;
 
-    compressor.threshold.value = -10;
-    compressor.knee.value = 12;
-    compressor.ratio.value = 6;
-    compressor.attack.value = 0.004;
-    compressor.release.value = 0.12;
+    compressor.threshold.value = -12;
+    compressor.knee.value = 14;
+    compressor.ratio.value = 5;
+    compressor.attack.value = 0.006;
+    compressor.release.value = 0.16;
 
     master.gain.value = this.bgmEnabled ? this.getEffectiveBgmGain() : 0.0001;
     duck.gain.value = 1;
@@ -181,11 +180,11 @@ export class SoundEngine {
     const echoFilter = ctx.createBiquadFilter();
     const echoWet = ctx.createGain();
 
-    delay.delayTime.value = 0.33; // ~dotted-8th cosmic space echo
-    feedback.gain.value = 0.28;
+    delay.delayTime.value = 0.35;
+    feedback.gain.value = 0.3;
     echoFilter.type = 'lowpass';
-    echoFilter.frequency.value = 2100;
-    echoWet.gain.value = 0.36;
+    echoFilter.frequency.value = 2200;
+    echoWet.gain.value = 0.34;
 
     echoSend.connect(delay);
     delay.connect(echoFilter);
@@ -194,27 +193,38 @@ export class SoundEngine {
     echoFilter.connect(echoWet);
     echoWet.connect(master);
 
+    // Wide Cosmic Hall Reverb bus (ConvolverNode for epic orchestral depth)
+    const reverbSend = ctx.createGain();
+    const convolver = ctx.createConvolver();
+    const reverbWet = ctx.createGain();
+    convolver.buffer = createSpaceReverbImpulse(ctx, 2.2, 2.7);
+    reverbWet.gain.value = 0.48;
+
+    reverbSend.connect(convolver);
+    convolver.connect(reverbWet);
+    reverbWet.connect(master);
+
     this.bgmMasterGain = master;
     this.bgmDuckGain = duck;
     this.bgmFilter = filter;
     this.bgmEchoSend = echoSend;
+    this.bgmReverbSend = reverbSend;
   }
 
   private getEffectiveBgmGain(): number {
-    // Balanced against bright 25%/12.5% pulse harmonics + space echo so BGM 大 matches SE cleanly
-    return Math.max(0.0001, Math.min(0.4, this.bgmVolume * 0.35));
+    return Math.max(0.0001, Math.min(0.46, this.bgmVolume * 0.42));
   }
 
   private getTargetFilterFreq(): number {
-    if (this.bgmMode === 'chill') return 2600;
-    if (this.bgmMode === 'boss') return 6200;
-    if (this.bgmMode === 'overclock') return 5800;
-    return 5400;
+    if (this.bgmMode === 'chill') return 2200;
+    if (this.bgmMode === 'boss') return 7200;
+    if (this.bgmMode === 'overclock') return 6800;
+    return 5600;
   }
 
   private getStepDurationSec(): number {
     const bpm =
-      this.bgmMode === 'overclock' ? 152 : this.bgmMode === 'boss' ? 144 : this.bgmMode === 'chill' ? 120 : 134;
+      this.bgmMode === 'overclock' ? 142 : this.bgmMode === 'boss' ? 136 : this.bgmMode === 'chill' ? 104 : 124;
     return 60 / bpm / 4; // 16th note
   }
 
@@ -321,191 +331,293 @@ export class SoundEngine {
     const chords = isBoss ? BOSS_CHORDS : NORMAL_CHORDS;
     const bassRoots = isBoss ? BOSS_BASS : NORMAL_BASS;
     const chord = chords[bar];
-    const bassRoot = 45 + bassRoots[bar] + keyShift; // A2 NES triangle bass range!
+    const bassRoot = 33 + bassRoots[bar] + keyShift;
 
-    // Channel 1: Authentic NES Triangle Bass (clean octave/fifth bounce)
-    if (stepInBar % 2 === 0 || isBoss || isOc) {
-      const jump = stepInBar % 4 === 2 ? 12 : stepInBar % 4 === 3 ? 7 : 0;
-      const playBass = !isChill || stepInBar % 2 === 0;
-      if (playBass) {
-        this.triggerRetroVoice(ctx, dest, {
-          freq: midiToFreq(bassRoot + jump),
-          time,
-          duration: stepDur * (isChill ? 1.5 : 0.9),
-          wave: 'triangle',
-          gain: isBoss ? 0.34 : isChill ? 0.26 : 0.3
-        });
-      }
-    }
-
-    // Channel 2: Iconic 25% Duty Pulse Lead Melody (8-bar A+B arcade theme!)
-    const leadSeq = isBoss ? BOSS_LEAD : NORMAL_LEAD;
-    const leadNote = leadSeq[step];
-    if (leadNote !== null && (!isChill || stepInBar % 2 === 0)) {
-      const leadMidi = 69 + leadNote + keyShift;
-      const nextNote = leadSeq[(step + 1) % 128];
-      const holdSteps = nextNote === null ? 1.9 : 0.92;
-      this.triggerRetroVoice(ctx, dest, {
-        freq: midiToFreq(leadMidi),
-        time,
-        duration: stepDur * holdSteps,
-        wave: this.pulse25Wave ?? 'square',
-        gain: isChill ? 0.08 : isOc ? 0.13 : isBoss ? 0.145 : 0.125,
-        vibrato: holdSteps > 1.5,
-        sendToEcho: true
-      });
-    }
-
-    // Channel 3: Classic 12.5% Duty Pulse Rapid Chiptune Chord-Trill Arpeggio!
-    if (stepInBar % 4 === 0 && (!isChill || stepInBar % 8 === 0)) {
-      const chordMidis = [
+    // Part 1: Lush Cinematic Space Strings & Choir Pad
+    if (stepInBar === 0) {
+      const padMidis = [
         57 + chord[0] + keyShift,
         57 + chord[1] + keyShift,
         57 + chord[2] + keyShift,
         57 + chord[3] + keyShift
       ];
-      this.triggerChipArpChord(
+      this.triggerSpacePad(
         ctx,
         dest,
-        chordMidis,
+        padMidis,
         time,
-        stepDur * (isChill ? 3.5 : 3.7),
-        this.pulse125Wave ?? 'square',
-        isChill ? 0.045 : isOc ? 0.088 : 0.07
+        stepDur * 16.2,
+        isChill ? 0.055 : isBoss ? 0.075 : 0.068
+      );
+      this.triggerSubBass(ctx, dest, midiToFreq(bassRoot), time, stepDur * (isChill ? 14 : 7.5), isBoss ? 0.34 : 0.28);
+      if (!isChill && (bar === 0 || bar === 4)) {
+        this.triggerNoisePerc(ctx, dest, time, 0.55, 5200, isBoss ? 0.14 : 0.1, true);
+      }
+    }
+
+    // Part 2: Driving 16th/8th Analog Synth Pulse Bass
+    const playPulseBass = isBoss || isOc ? true : isChill ? stepInBar % 4 === 0 : stepInBar % 2 === 0;
+    if (playPulseBass) {
+      const octJump = stepInBar % 4 === 2 ? 12 : stepInBar % 8 === 7 ? 7 : 0;
+      const accent = stepInBar % 4 === 0 ? 1.15 : 0.82;
+      this.triggerSpaceBass(
+        ctx,
+        dest,
+        midiToFreq(bassRoot + 12 + octJump),
+        time,
+        stepDur * (isChill ? 2.2 : 0.92),
+        (isBoss ? 0.18 : isChill ? 0.1 : 0.15) * accent
       );
     }
 
-    // Cosmic Orbital Ping (high crystalline SF starlight ping on bar boundaries into Space Echo!)
-    if (stepInBar === 0 && bar % 2 === 0) {
-      const pingMidi = 81 + chord[3] + keyShift;
-      this.triggerRetroVoice(ctx, dest, {
-        freq: midiToFreq(pingMidi),
+    // Part 3: Heroic Space Brass / Horn Lead Melody
+    const leadSeq = isBoss ? BOSS_LEAD : NORMAL_LEAD;
+    const leadNote = leadSeq[step];
+    if (leadNote !== null && (!isChill || stepInBar % 4 === 0)) {
+      const leadMidi = 69 + leadNote + keyShift;
+      let holdSteps = 1;
+      while (holdSteps < 4 && leadSeq[(step + holdSteps) % 128] === null) {
+        holdSteps += 1;
+      }
+      this.triggerEpicBrassLead(
+        ctx,
+        dest,
+        midiToFreq(leadMidi),
         time,
-        duration: stepDur * 2.6,
-        wave: 'sine',
-        gain: isChill ? 0.065 : 0.08,
-        sendToEcho: true
-      });
+        stepDur * (holdSteps * 0.94),
+        isChill ? 0.06 : isOc ? 0.135 : isBoss ? 0.145 : 0.125
+      );
     }
 
-    // Channel 4: Authentic 8-bit Noise & Pitch-Drop Percussion
+    // Part 4: Crystalline Starlight Arpeggio
+    if (stepInBar % 2 === 0 && (!isChill || stepInBar % 4 === 0)) {
+      const arpNote = chord[(stepInBar / 2) % chord.length];
+      const oct = stepInBar >= 8 ? 12 : 0;
+      this.triggerStarArp(
+        ctx,
+        dest,
+        midiToFreq(69 + arpNote + oct + keyShift),
+        time,
+        stepDur * (isChill ? 3.2 : 1.7),
+        isChill ? 0.05 : isOc ? 0.075 : 0.058
+      );
+    }
+
+    // Part 5: Cinematic Taiko Battle Drums & Space Percussion
     if (!isChill) {
-      if (stepInBar % 4 === 0 || ((isBoss || isOc) && stepInBar === 10)) {
-        this.triggerRetroKick(ctx, dest, time, isBoss ? 0.34 : 0.28);
+      if (stepInBar === 0 || stepInBar === 8 || ((isBoss || isOc) && (stepInBar === 6 || stepInBar === 14))) {
+        this.triggerTaikoKick(ctx, dest, time, isBoss ? 0.44 : 0.36);
       }
       if (stepInBar === 4 || stepInBar === 12) {
-        this.triggerNoisePerc(ctx, dest, time, 0.095, 2200, isBoss ? 0.19 : 0.15);
+        this.triggerNoisePerc(ctx, dest, time, 0.18, 1900, isBoss ? 0.22 : 0.17, true);
+        this.triggerTaikoKick(ctx, dest, time, isBoss ? 0.24 : 0.18);
       } else if (stepInBar % 2 === 1 || (isBoss && stepInBar % 2 === 0)) {
-        this.triggerNoisePerc(ctx, dest, time, 0.025, 6200, isOc ? 0.085 : 0.065);
+        this.triggerNoisePerc(ctx, dest, time, 0.032, 7400, isOc ? 0.075 : 0.055, false);
       }
-    } else if (stepInBar === 0 || stepInBar === 8) {
-      this.triggerRetroKick(ctx, dest, time, 0.18);
+    } else if (stepInBar === 0) {
+      this.triggerTaikoKick(ctx, dest, time, 0.22);
     }
   }
 
-  private triggerRetroVoice(
-    ctx: AudioContext,
-    dest: AudioNode,
-    opts: {
-      freq: number;
-      time: number;
-      duration: number;
-      wave: OscillatorType | PeriodicWave;
-      gain: number;
-      vibrato?: boolean;
-      sendToEcho?: boolean;
-    }
-  ): void {
-    try {
-      const osc = ctx.createOscillator();
-      const gain = ctx.createGain();
-      if (typeof opts.wave === 'string') {
-        osc.type = opts.wave as OscillatorType;
-      } else {
-        osc.setPeriodicWave(opts.wave);
-      }
-      osc.frequency.setValueAtTime(opts.freq, opts.time);
-
-      // Subtle classic 8-bit vibrato on held lead notes
-      if (opts.vibrato) {
-        const lfo = ctx.createOscillator();
-        const lfoGain = ctx.createGain();
-        lfo.type = 'sine';
-        lfo.frequency.setValueAtTime(6.8, opts.time);
-        lfoGain.gain.setValueAtTime(opts.freq * 0.012, opts.time);
-        lfo.connect(lfoGain);
-        lfoGain.connect(osc.frequency);
-        lfo.start(opts.time + 0.04);
-        lfo.stop(opts.time + opts.duration + 0.02);
-      }
-
-      // Crisp 8-bit gated envelope (fast attack, solid sustain, clean cut)
-      gain.gain.setValueAtTime(0.0001, opts.time);
-      gain.gain.linearRampToValueAtTime(opts.gain, opts.time + 0.004);
-      gain.gain.setValueAtTime(opts.gain * 0.85, opts.time + Math.max(0.01, opts.duration * 0.72));
-      gain.gain.exponentialRampToValueAtTime(0.0001, opts.time + opts.duration);
-
-      osc.connect(gain);
-      gain.connect(dest);
-      if (opts.sendToEcho && this.bgmEchoSend) {
-        gain.connect(this.bgmEchoSend);
-      }
-      osc.start(opts.time);
-      osc.stop(opts.time + opts.duration + 0.015);
-    } catch {
-      // Ignore audio errors
-    }
-  }
-
-  // Single-oscillator rapid 8-bit chord arpeggio (NES/GameBoy/C64 style!)
-  private triggerChipArpChord(
+  private triggerSpacePad(
     ctx: AudioContext,
     dest: AudioNode,
     midis: readonly number[],
     time: number,
     duration: number,
-    wave: OscillatorType | PeriodicWave,
     vol: number
   ): void {
     try {
-      const osc = ctx.createOscillator();
+      const filter = ctx.createBiquadFilter();
       const gain = ctx.createGain();
-      if (typeof wave === 'string') {
-        osc.type = wave as OscillatorType;
-      } else {
-        osc.setPeriodicWave(wave);
-      }
-      const tick = 0.042; // Classic ~24Hz 8-bit rapid arp stepping
-      const steps = Math.max(1, Math.floor(duration / tick));
-      for (let i = 0; i < steps; i++) {
-        const freq = midiToFreq(midis[i % midis.length]);
-        osc.frequency.setValueAtTime(freq, time + i * tick);
-      }
+      filter.type = 'lowpass';
+      filter.frequency.setValueAtTime(950, time);
+      filter.frequency.linearRampToValueAtTime(1950, time + duration * 0.45);
+      filter.frequency.linearRampToValueAtTime(1100, time + duration);
+      filter.Q.value = 0.7;
+
       gain.gain.setValueAtTime(0.0001, time);
-      gain.gain.linearRampToValueAtTime(vol, time + 0.004);
+      gain.gain.linearRampToValueAtTime(vol, time + Math.min(0.32, duration * 0.2));
+      gain.gain.setValueAtTime(vol * 0.85, time + duration * 0.75);
       gain.gain.exponentialRampToValueAtTime(0.0001, time + duration);
-      osc.connect(gain);
+
+      filter.connect(gain);
       gain.connect(dest);
-      osc.start(time);
-      osc.stop(time + duration + 0.015);
+      if (this.bgmReverbSend) gain.connect(this.bgmReverbSend);
+
+      const perVoice = 1 / Math.max(1, midis.length);
+      for (const midi of midis) {
+        const baseFreq = midiToFreq(midi);
+        for (const detune of [-7, 7]) {
+          const osc = ctx.createOscillator();
+          const vGain = ctx.createGain();
+          osc.type = 'sawtooth';
+          osc.frequency.setValueAtTime(baseFreq, time);
+          osc.detune.setValueAtTime(detune, time);
+          vGain.gain.value = perVoice * 0.5;
+          osc.connect(vGain);
+          vGain.connect(filter);
+          osc.start(time);
+          osc.stop(time + duration + 0.03);
+        }
+      }
     } catch {
       // Ignore audio errors
     }
   }
 
-  private triggerRetroKick(ctx: AudioContext, dest: AudioNode, time: number, vol: number): void {
+  private triggerSubBass(
+    ctx: AudioContext,
+    dest: AudioNode,
+    freq: number,
+    time: number,
+    duration: number,
+    vol: number
+  ): void {
+    try {
+      const osc = ctx.createOscillator();
+      const gain = ctx.createGain();
+      osc.type = 'sine';
+      osc.frequency.setValueAtTime(freq, time);
+      gain.gain.setValueAtTime(0.0001, time);
+      gain.gain.linearRampToValueAtTime(vol, time + 0.04);
+      gain.gain.exponentialRampToValueAtTime(0.0001, time + duration);
+      osc.connect(gain);
+      gain.connect(dest);
+      osc.start(time);
+      osc.stop(time + duration + 0.02);
+    } catch {
+      // Ignore audio errors
+    }
+  }
+
+  private triggerSpaceBass(
+    ctx: AudioContext,
+    dest: AudioNode,
+    freq: number,
+    time: number,
+    duration: number,
+    vol: number
+  ): void {
+    try {
+      const osc = ctx.createOscillator();
+      const filter = ctx.createBiquadFilter();
+      const gain = ctx.createGain();
+      osc.type = 'sawtooth';
+      osc.frequency.setValueAtTime(freq, time);
+
+      filter.type = 'lowpass';
+      filter.frequency.setValueAtTime(920, time);
+      filter.frequency.exponentialRampToValueAtTime(240, time + duration);
+      filter.Q.value = 1.6;
+
+      gain.gain.setValueAtTime(0.0001, time);
+      gain.gain.linearRampToValueAtTime(vol, time + 0.006);
+      gain.gain.exponentialRampToValueAtTime(0.0001, time + duration);
+
+      osc.connect(filter);
+      filter.connect(gain);
+      gain.connect(dest);
+      osc.start(time);
+      osc.stop(time + duration + 0.02);
+    } catch {
+      // Ignore audio errors
+    }
+  }
+
+  private triggerEpicBrassLead(
+    ctx: AudioContext,
+    dest: AudioNode,
+    freq: number,
+    time: number,
+    duration: number,
+    vol: number
+  ): void {
+    try {
+      const filter = ctx.createBiquadFilter();
+      const gain = ctx.createGain();
+
+      filter.type = 'lowpass';
+      filter.frequency.setValueAtTime(620, time);
+      filter.frequency.exponentialRampToValueAtTime(3600, time + Math.min(0.09, duration * 0.28));
+      filter.frequency.exponentialRampToValueAtTime(1750, time + duration);
+      filter.Q.value = 1.1;
+
+      gain.gain.setValueAtTime(0.0001, time);
+      gain.gain.linearRampToValueAtTime(vol, time + Math.min(0.045, duration * 0.16));
+      gain.gain.setValueAtTime(vol * 0.85, time + duration * 0.72);
+      gain.gain.exponentialRampToValueAtTime(0.0001, time + duration);
+
+      filter.connect(gain);
+      gain.connect(dest);
+      if (this.bgmEchoSend) gain.connect(this.bgmEchoSend);
+      if (this.bgmReverbSend) gain.connect(this.bgmReverbSend);
+
+      for (const detune of [-6, 6]) {
+        const osc = ctx.createOscillator();
+        osc.type = 'sawtooth';
+        osc.frequency.setValueAtTime(freq, time);
+        osc.detune.setValueAtTime(detune, time);
+        osc.connect(filter);
+        osc.start(time);
+        osc.stop(time + duration + 0.03);
+      }
+
+      const hornSub = ctx.createOscillator();
+      const subGain = ctx.createGain();
+      hornSub.type = 'triangle';
+      hornSub.frequency.setValueAtTime(freq * 0.5, time);
+      subGain.gain.value = 0.42;
+      hornSub.connect(subGain);
+      subGain.connect(filter);
+      hornSub.start(time);
+      hornSub.stop(time + duration + 0.03);
+    } catch {
+      // Ignore audio errors
+    }
+  }
+
+  private triggerStarArp(
+    ctx: AudioContext,
+    dest: AudioNode,
+    freq: number,
+    time: number,
+    duration: number,
+    vol: number
+  ): void {
     try {
       const osc = ctx.createOscillator();
       const gain = ctx.createGain();
       osc.type = 'triangle';
-      osc.frequency.setValueAtTime(190, time);
-      osc.frequency.exponentialRampToValueAtTime(44, time + 0.09);
-      gain.gain.setValueAtTime(vol, time);
-      gain.gain.exponentialRampToValueAtTime(0.0001, time + 0.11);
+      osc.frequency.setValueAtTime(freq, time);
+      gain.gain.setValueAtTime(0.0001, time);
+      gain.gain.linearRampToValueAtTime(vol, time + 0.01);
+      gain.gain.exponentialRampToValueAtTime(0.0001, time + duration);
       osc.connect(gain);
       gain.connect(dest);
+      if (this.bgmEchoSend) gain.connect(this.bgmEchoSend);
+      if (this.bgmReverbSend) gain.connect(this.bgmReverbSend);
       osc.start(time);
-      osc.stop(time + 0.12);
+      osc.stop(time + duration + 0.02);
+    } catch {
+      // Ignore audio errors
+    }
+  }
+
+  private triggerTaikoKick(ctx: AudioContext, dest: AudioNode, time: number, vol: number): void {
+    try {
+      const osc = ctx.createOscillator();
+      const gain = ctx.createGain();
+      osc.type = 'sine';
+      osc.frequency.setValueAtTime(145, time);
+      osc.frequency.exponentialRampToValueAtTime(38, time + 0.14);
+      gain.gain.setValueAtTime(vol, time);
+      gain.gain.exponentialRampToValueAtTime(0.0001, time + 0.22);
+      osc.connect(gain);
+      gain.connect(dest);
+      if (this.bgmReverbSend) gain.connect(this.bgmReverbSend);
+      osc.start(time);
+      osc.stop(time + 0.24);
     } catch {
       // Ignore audio errors
     }
@@ -517,22 +629,27 @@ export class SoundEngine {
     time: number,
     duration: number,
     filterFreq: number,
-    vol: number
+    vol: number,
+    sendReverb = false
   ): void {
     try {
       const src = ctx.createBufferSource();
       src.buffer = this.ensureNoiseBuffer(ctx);
       const filter = ctx.createBiquadFilter();
-      filter.type = 'highpass';
-      filter.frequency.setValueAtTime(filterFreq, time);
       const gain = ctx.createGain();
+      filter.type = sendReverb ? 'bandpass' : 'highpass';
+      filter.frequency.setValueAtTime(filterFreq, time);
+      if (sendReverb) filter.Q.value = 0.85;
       gain.gain.setValueAtTime(vol, time);
       gain.gain.exponentialRampToValueAtTime(0.0001, time + duration);
       src.connect(filter);
       filter.connect(gain);
       gain.connect(dest);
+      if (sendReverb && this.bgmReverbSend) {
+        gain.connect(this.bgmReverbSend);
+      }
       src.start(time);
-      src.stop(time + duration + 0.01);
+      src.stop(time + duration + 0.02);
     } catch {
       // Ignore audio errors
     }

@@ -163,7 +163,15 @@ const titleScreenEl = mustGetEl<HTMLElement>('title-screen');
 const titleCanvasEl = mustGetEl<HTMLCanvasElement>('title-canvas');
 const titleEmblemEl = mustGetEl<HTMLElement>('title-emblem');
 const titleCommanderCardEl = mustGetEl<HTMLElement>('title-commander-card');
+const titleSetupPanelEl = mustGetEl<HTMLElement>('title-setup-panel');
+const setupCommanderNameInput = mustGetEl<HTMLInputElement>('setup-commander-name');
+const setupHullOptionsEl = mustGetEl<HTMLElement>('setup-hull-options');
+const setupPaletteOptionsEl = mustGetEl<HTMLElement>('setup-palette-options');
+const btnSetupLaunch = mustGetEl<HTMLButtonElement>('btn-setup-launch');
+const btnSetupBack = mustGetEl<HTMLButtonElement>('btn-setup-back');
+const titleActionsEl = mustGetEl<HTMLElement>('title-actions');
 const btnTitleLaunch = mustGetEl<HTMLButtonElement>('btn-title-launch');
+const btnTitleTransfer = mustGetEl<HTMLButtonElement>('btn-title-transfer');
 const titleLaunchMainEl = mustGetEl<HTMLElement>('title-launch-main');
 const titleLaunchSubEl = mustGetEl<HTMLElement>('title-launch-sub');
 const btnTitleSettings = mustGetEl<HTMLButtonElement>('btn-title-settings');
@@ -175,6 +183,8 @@ const btnBackTitle = mustGetEl<HTMLButtonElement>('btn-back-title');
 const SKIP_TITLE_KEY = 'orbital_invaders_skip_title';
 const titleRenderer = new TitleBackgroundRenderer(titleCanvasEl);
 let isTitleOpen = false;
+let isTitleSetupOpen = false;
+let isFirstPlayMode = false;
 let isLaunchingFromTitle = false;
 const btnSfx = mustGetEl<HTMLButtonElement>('btn-sfx');
 const btnBgm = mustGetEl<HTMLButtonElement>('btn-bgm');
@@ -1166,9 +1176,14 @@ window.addEventListener('keydown', (e) => {
   }
   const anyModalOpen = isStatsOpen || isCodexOpen || isDmOpen || isModulesOpen || isAchOpen || isSettingsOpen;
   if (isTitleOpen) {
+    if (isTitleSetupOpen || document.activeElement === setupCommanderNameInput) return;
     if (!anyModalOpen && (e.code === 'Space' || e.code === 'Enter') && !e.repeat) {
       e.preventDefault();
-      launchFromTitle();
+      if (isFirstPlayMode) {
+        openNewFleetSetup();
+      } else {
+        launchFromTitle();
+      }
     }
     return;
   }
@@ -1738,6 +1753,56 @@ function hasExistingProgress(state: GameState): boolean {
   );
 }
 
+function renderTitleSetupOptions(): void {
+  const state = game.getStateSnapshot();
+  const colors = resolveFlagshipColors(state.flagshipPalette, state.cannonTier, performance.now() / 1000);
+  const hullSprite = FLAGSHIP_HULL_SPRITES[state.flagshipHull] ?? FLAGSHIP_HULL_SPRITES.aegis;
+  titleEmblemEl.innerHTML = renderSpriteSvg(hullSprite, colors.frame, colors.core, false);
+
+  const unlockedHulls = FLAGSHIP_HULL_DEFS.filter((h) => h.isUnlocked(state));
+  setupHullOptionsEl.innerHTML = unlockedHulls
+    .map((h) => {
+      const sel = state.flagshipHull === h.id;
+      const svg = renderSpriteSvg(FLAGSHIP_HULL_SPRITES[h.id], colors.frame, colors.core, false);
+      return `
+        <button type="button" class="setup-chip ${sel ? 'is-selected' : ''}" data-setup-hull="${h.id}">
+          <span class="skin-mini-icon">${svg}</span>
+          <span>${h.name}</span>
+        </button>
+      `;
+    })
+    .join('');
+
+  const unlockedPalettes = FLAGSHIP_PALETTE_DEFS.filter((p) => p.isUnlocked(state));
+  setupPaletteOptionsEl.innerHTML = unlockedPalettes
+    .map((p) => {
+      const sel = state.flagshipPalette === p.id;
+      const swatch = `linear-gradient(135deg, ${p.frame} 55%, ${p.core} 100%)`;
+      return `
+        <button type="button" class="setup-chip ${sel ? 'is-selected' : ''}" data-setup-palette="${p.id}">
+          <span class="setup-swatch" style="background:${swatch}"></span>
+          <span>${p.name}</span>
+        </button>
+      `;
+    })
+    .join('');
+}
+
+function openNewFleetSetup(): void {
+  const state = game.getStateSnapshot();
+  isTitleSetupOpen = true;
+  titleActionsEl.classList.add('hidden');
+  titleSetupPanelEl.classList.remove('hidden');
+  setupCommanderNameInput.value = state.commanderName === 'COMMANDER' ? '' : state.commanderName;
+  renderTitleSetupOptions();
+}
+
+function closeNewFleetSetup(): void {
+  isTitleSetupOpen = false;
+  titleSetupPanelEl.classList.add('hidden');
+  titleActionsEl.classList.remove('hidden');
+}
+
 function openTitleScreen(): void {
   const state = game.getStateSnapshot();
   const sector = getSectorFromWave(state.wave);
@@ -1750,8 +1815,12 @@ function openTitleScreen(): void {
 
   game.stop();
   isTitleOpen = true;
+  isTitleSetupOpen = false;
+  isFirstPlayMode = !continuing;
   isLaunchingFromTitle = false;
   titleScreenEl.classList.remove('hidden', 'is-warping');
+  titleSetupPanelEl.classList.add('hidden');
+  titleActionsEl.classList.remove('hidden');
   btnBackTitle.classList.add('hidden');
 
   titleEmblemEl.innerHTML = renderSpriteSvg(hullSprite, skinColors.frame, skinColors.core, false);
@@ -1762,6 +1831,7 @@ function openTitleScreen(): void {
     titleLaunchSubEl.textContent = hasOffline
       ? 'CONTINUE — 不在防衛レポートを受取'
       : 'CONTINUE — PRESS ENTER / SPACE';
+    btnTitleTransfer.classList.add('hidden');
     titleCommanderCardEl.classList.remove('hidden');
     titleCommanderCardEl.innerHTML = `
       <div class="tcc-head">
@@ -1786,8 +1856,9 @@ function openTitleScreen(): void {
       inputCommanderName.focus();
     });
   } else {
-    titleLaunchMainEl.textContent = '▶ 出撃する';
-    titleLaunchSubEl.textContent = 'LAUNCH — PRESS ENTER / SPACE';
+    titleLaunchMainEl.textContent = '▶ 新規で始める';
+    titleLaunchSubEl.textContent = 'NEW GAME — 司令官名・旗艦をカスタム';
+    btnTitleTransfer.classList.remove('hidden');
     titleCommanderCardEl.classList.add('hidden');
   }
 
@@ -1805,6 +1876,7 @@ function launchFromTitle(): void {
 
   titleRenderer.triggerWarp(() => {
     isTitleOpen = false;
+    isTitleSetupOpen = false;
     isLaunchingFromTitle = false;
     titleScreenEl.classList.add('hidden');
     titleScreenEl.classList.remove('is-warping');
@@ -1814,7 +1886,38 @@ function launchFromTitle(): void {
   });
 }
 
-btnTitleLaunch.addEventListener('click', () => launchFromTitle());
+btnTitleLaunch.addEventListener('click', () => {
+  if (isFirstPlayMode) {
+    openNewFleetSetup();
+  } else {
+    launchFromTitle();
+  }
+});
+btnTitleTransfer.addEventListener('click', () => {
+  setSettingsOpen(true);
+  importCodeInput.focus();
+});
+setupHullOptionsEl.addEventListener('click', (e) => {
+  const btn = (e.target as HTMLElement).closest<HTMLButtonElement>('[data-setup-hull]');
+  const id = btn?.dataset.setupHull as GameState['flagshipHull'] | undefined;
+  if (!id) return;
+  game.setFlagshipHull(id);
+  renderTitleSetupOptions();
+  titleRenderer.start(game.getStateSnapshot());
+});
+setupPaletteOptionsEl.addEventListener('click', (e) => {
+  const btn = (e.target as HTMLElement).closest<HTMLButtonElement>('[data-setup-palette]');
+  const id = btn?.dataset.setupPalette as GameState['flagshipPalette'] | undefined;
+  if (!id) return;
+  game.setFlagshipPalette(id);
+  renderTitleSetupOptions();
+  titleRenderer.start(game.getStateSnapshot());
+});
+btnSetupLaunch.addEventListener('click', () => {
+  game.setCommanderName(setupCommanderNameInput.value);
+  launchFromTitle();
+});
+btnSetupBack.addEventListener('click', () => closeNewFleetSetup());
 btnTitleSettings.addEventListener('click', () => setSettingsOpen(true));
 btnTitleSfx.addEventListener('click', () => {
   game.unlockAudio();

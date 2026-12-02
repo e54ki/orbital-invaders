@@ -27,10 +27,37 @@
 
       <div id="title-commander-card" class="title-commander-card hidden"></div>
 
-      <div class="title-actions">
+      <!-- First-Play New Fleet Setup Panel -->
+      <div id="title-setup-panel" class="title-setup-panel hidden">
+        <div class="setup-title">新規艦隊セットアップ</div>
+        <div class="setup-field">
+          <label class="setup-label" for="setup-commander-name">司令官名（あとから変更可能）</label>
+          <input id="setup-commander-name" class="settings-input" type="text" maxlength="16" placeholder="COMMANDER（最大16文字）" />
+        </div>
+        <div class="setup-field">
+          <div class="setup-label">旗艦フォルム</div>
+          <div id="setup-hull-options" class="setup-options"></div>
+        </div>
+        <div class="setup-field">
+          <div class="setup-label">装甲＆レーザーカラー</div>
+          <div id="setup-palette-options" class="setup-options"></div>
+        </div>
+        <div class="setup-actions">
+          <button id="btn-setup-launch" class="title-launch-btn" type="button">
+            <span class="title-launch-main">🚀 この艦隊で出撃する</span>
+            <span class="title-launch-sub">LAUNCH NEW FLEET</span>
+          </button>
+          <button id="btn-setup-back" class="btn-ghost" type="button">← 戻る</button>
+        </div>
+      </div>
+
+      <div id="title-actions" class="title-actions">
         <button id="btn-title-launch" class="title-launch-btn" type="button">
           <span id="title-launch-main" class="title-launch-main">▶ 出撃する</span>
           <span id="title-launch-sub" class="title-launch-sub">LAUNCH — PRESS ENTER / SPACE</span>
+        </button>
+        <button id="btn-title-transfer" class="title-transfer-btn hidden" type="button">
+          📥 データを引き継ぐ（他端末から移行）
         </button>
         <div class="title-sub-actions">
           <button id="btn-title-settings" class="btn-ghost" type="button">⚙ 設定・引き継ぎ</button>
