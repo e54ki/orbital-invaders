@@ -2849,7 +2849,8 @@ button:disabled {
 .tut-head {
   display: flex;
   align-items: center;
-  gap: 8px;
+  flex-wrap: wrap;
+  gap: 6px 8px;
 }
 
 .tut-step-badge {
@@ -2858,6 +2859,21 @@ button:disabled {
   font-weight: 800;
   color: #38bdf8;
   letter-spacing: 0.05em;
+}
+
+.tut-progress-badge {
+  font-family: Consolas, ui-monospace, monospace;
+  font-size: 10px;
+  font-weight: 800;
+  color: #6ee7b7;
+  padding: 1px 6px;
+  border-radius: 999px;
+  background: rgba(52, 211, 153, 0.14);
+  border: 1px solid rgba(52, 211, 153, 0.45);
+}
+
+.tut-progress-badge:empty {
+  display: none;
 }
 
 .tut-reward-badge {

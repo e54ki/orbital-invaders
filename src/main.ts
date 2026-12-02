@@ -182,6 +182,7 @@ const btnBackTitle = mustGetEl<HTMLButtonElement>('btn-back-title');
 const btnRestartTutorial = mustGetEl<HTMLButtonElement>('btn-restart-tutorial');
 const tutorialBannerEl = mustGetEl<HTMLElement>('tutorial-banner');
 const tutStepBadgeEl = mustGetEl<HTMLElement>('tut-step-badge');
+const tutProgressBadgeEl = mustGetEl<HTMLElement>('tut-progress-badge');
 const tutRewardBadgeEl = mustGetEl<HTMLElement>('tut-reward-badge');
 const tutTextEl = mustGetEl<HTMLElement>('tut-text');
 const btnTutSkip = mustGetEl<HTMLButtonElement>('btn-tut-skip');
@@ -1303,57 +1304,86 @@ function renderMergeButtons(
 const TUTORIAL_STEPS = [
   {
     badge: 'TUTORIAL 1/6 (W1)',
-    reward: '報酬 +35 CR',
+    reward: '報酬 +120 CR',
     pc: '自動砲撃で進行中！左クリックで援護砲撃(3回)＆右パネルの「プラズマ砲」か「連射」を強化しよう',
     mobile: '自動砲撃で進行中！画面タップで援護砲撃(3回)＆下部「🔧強化」からプラズマ砲を強化しよう'
   },
   {
     badge: 'TUTORIAL 2/6 (W2)',
-    reward: '報酬 +50 CR / 装甲片×2',
-    pc: '敵弾を迎撃する「迎撃ドローン」を1機配備しよう（落下素材はカーソル通過で回収！）',
-    mobile: '敵弾を迎撃する「迎撃ドローン」を1機配備しよう（落下素材は指でなぞって回収！）'
+    reward: '報酬 +200 CR / 装甲片×4',
+    pc: '敵弾を迎撃する「迎撃ドローン増設」を1機配備しよう（落下素材はカーソル通過で回収！）',
+    mobile: '敵弾を迎撃する「迎撃ドローン増設」を1機配備しよう（落下素材は指でなぞって回収！）'
   },
   {
     badge: 'TUTORIAL 3/6 (W3)',
-    reward: '報酬 +90 CR',
-    pc: '敵編隊が増えてきた！[Space] または「軌道レーザー発射」で一気に薙ぎ払おう',
+    reward: '報酬 +300 CR / 装甲片×4 / 量子×2',
+    pc: '敵編隊が増えてきた！[Space] または「軌道レーザー発射」で敵弾ごと一気に薙ぎ払おう',
     mobile: '敵編隊が増えてきた！下部の「軌道レーザー発射」ボタンで一気に薙ぎ払おう'
   },
   {
     badge: 'TUTORIAL 4/6 (W4)',
-    reward: '報酬 +140 CR / 量子コア×1',
-    pc: '重装甲の敵が出現！右クリックで即着弾スナイプ、または「マルチレーザー / 防衛ライン」を強化しよう',
-    mobile: '重装甲の敵が出現！画面長押しで即着弾スナイプ、または「🔧強化」で戦力を拡張しよう'
+    reward: '報酬 +500 CR / 装甲片×4 / 量子×2',
+    pc: '戦力を拡張しよう！「マルチレーザー(2連射)」または「防衛ライン増設(2枚目)」を配備（右クリ即着弾も強力！）',
+    mobile: '戦力を拡張しよう！「マルチレーザー」または「防衛ライン増設」を配備（長押しで即着弾スナイプ！）'
   },
   {
     badge: 'TUTORIAL 5/6 (W5)',
-    reward: '報酬 +200 CR',
-    pc: '放置快適テク：厳しい時は上部「進行: 自動」で防衛周回！または強化倍率「+10 / MAX」を試してみよう',
-    mobile: '放置快適テク：厳しい時は上部「進行: 自動」で防衛周回！または強化倍率「+10 / MAX」を試してみよう'
+    reward: '報酬 +800 CR / 装甲片×4 / 量子×1',
+    pc: '放置快適テク：上部「進行: 自動」で防衛周回、または右上の強化倍率「+10 / MAX」を試してみよう',
+    mobile: '放置快適テク：上部「進行: 自動」で防衛周回、または「🔧強化」の倍率「+10 / MAX」を試してみよう'
   },
   {
     badge: 'TUTORIAL 6/6 (W6〜W10)',
-    reward: '卒業報酬 +400 CR / 素材',
-    pc: '最終演習：Wave 10 の初小ボスを撃破して「ワープ転生（DM研究）」を解放しよう！',
-    mobile: '最終演習：Wave 10 の初小ボスを撃破して「ワープ転生（DM研究）」を解放しよう！'
+    reward: '卒業報酬 +1,000 CR / 豪華素材',
+    pc: '最終演習：報酬で旗艦・ドローン・防衛ラインを育てて Wave 10 小ボスを撃破し「ワープ転生」を解放しよう！',
+    mobile: '最終演習：報酬で旗艦・ドローン・防衛ラインを育てて Wave 10 小ボスを撃破しよう！'
   }
 ] as const;
 
-function renderTutorialBanner(state: GameState): void {
+function renderTutorialBanner(hud: HudSnapshot, state: GameState): void {
   const active = !state.tutorialSkipped && state.tutorialStep < TUTORIAL_STEPS.length;
+  const step = state.tutorialStep;
   tutorialBannerEl.classList.toggle('hidden', !active);
   canvasHintEl.classList.toggle('hidden', active);
 
-  dockUpgrades.classList.toggle('tut-pulse', active && (state.tutorialStep === 0 || state.tutorialStep === 1 || state.tutorialStep === 3));
-  btnBeam.classList.toggle('tut-pulse', active && state.tutorialStep === 2);
-  uiHoldPill.classList.toggle('tut-pulse', active && state.tutorialStep === 4);
+  // Mobile dock highlight
+  dockUpgrades.classList.toggle('tut-pulse', active && (step === 0 || step === 1 || step === 3 || step === 4));
+  // Action controls highlight
+  btnBeam.classList.toggle('tut-pulse', active && (step === 2 || (step === 5 && hud.wave === 10 && hud.beamCooldown <= 0)));
+  uiHoldPill.classList.toggle('tut-pulse', active && step === 4);
+
+  // PC & Mobile individual upgrade buttons / tabs / bulk buy mode highlights
+  const needsBaseUpg = active && step === 0 && !(state.upgrades.damage > 1 || state.upgrades.fireRate > 1);
+  upgradeButtons.damage.classList.toggle('tut-pulse', needsBaseUpg);
+  upgradeButtons.fireRate.classList.toggle('tut-pulse', needsBaseUpg);
+  upgradeButtons.drones.classList.toggle('tut-pulse', active && step === 1);
+  upgradeButtons.multishot.classList.toggle('tut-pulse', active && step === 3);
+  upgradeButtons.shieldLayers.classList.toggle('tut-pulse', active && step === 3);
+
+  for (const tab of tabButtons) {
+    const cat = tab.dataset.cat;
+    const pulseTab =
+      active &&
+      ((step === 1 && cat === 'drone' && activeCategory !== 'all' && activeCategory !== 'drone') ||
+        (step === 3 &&
+          (cat === 'base' || cat === 'defense') &&
+          activeCategory !== 'all' &&
+          activeCategory !== 'base' &&
+          activeCategory !== 'defense'));
+    tab.classList.toggle('tut-pulse', pulseTab);
+  }
+  for (const bBtn of buyModeButtons) {
+    const isBulk = bBtn.dataset.buy === '10' || bBtn.dataset.buy === 'max';
+    bBtn.classList.toggle('tut-pulse', active && step === 4 && isBulk);
+  }
 
   if (!active) return;
-  const def = TUTORIAL_STEPS[state.tutorialStep];
+  const def = TUTORIAL_STEPS[step];
   const isTouchUi =
     window.innerWidth <= 720 ||
     (typeof window.matchMedia === 'function' && window.matchMedia('(pointer: coarse)').matches);
   tutStepBadgeEl.textContent = def.badge;
+  tutProgressBadgeEl.textContent = hud.tutorialProgressText;
   tutRewardBadgeEl.textContent = def.reward;
   tutTextEl.textContent = isTouchUi ? def.mobile : def.pc;
 }
@@ -1361,7 +1391,7 @@ function renderTutorialBanner(state: GameState): void {
 function renderHud(hud: HudSnapshot, state: GameState): void {
   latestHud = hud;
   latestState = state;
-  renderTutorialBanner(state);
+  renderTutorialBanner(hud, state);
   waveBannerEl.textContent = hud.waveBanner;
   waveBannerEl.style.borderColor = hud.sectorAccent;
 

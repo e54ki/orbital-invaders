@@ -225,9 +225,7 @@ export class OrbitalInvadersGame {
 
   // Wave 1-10 non-blocking tutorial trackers
   private tutManualShots = 0;
-  private tutCollectedDrop = false;
   private tutUsedBeam = false;
-  private tutUsedSnipe = false;
   private tutUsedAutoOrBulk = false;
 
   // Touch long-press snipe state (tap = volley, hold 0.22s = instant snipe, drag = collect drops)
@@ -348,17 +346,46 @@ export class OrbitalInvadersGame {
     this.state.tutorialStep = 0;
     this.state.tutorialSkipped = false;
     this.tutManualShots = 0;
-    this.tutCollectedDrop = false;
     this.tutUsedBeam = false;
-    this.tutUsedSnipe = false;
     this.tutUsedAutoOrBulk = false;
     saveGameState(this.state);
     this.emitHud();
   }
 
+  private getTutorialProgressText(): string {
+    if (this.state.tutorialSkipped || this.state.tutorialStep >= 6) return '';
+    const step = this.state.tutorialStep;
+    if (step === 0) {
+      const shots = Math.min(3, this.tutManualShots);
+      const upg = this.state.upgrades.damage > 1 || this.state.upgrades.fireRate > 1 ? 1 : 0;
+      return `砲撃 ${shots}/3 ・ 強化 ${upg}/1`;
+    }
+    if (step === 1) {
+      const drones = Math.min(1, this.state.droneTiers.reduce((a, b) => a + (b ?? 0), 0));
+      return `ドローン配備 ${drones}/1機`;
+    }
+    if (step === 2) {
+      return `軌道レーザー ${this.tutUsedBeam ? 1 : 0}/1`;
+    }
+    if (step === 3) {
+      const expanded =
+        this.state.upgrades.multishot >= 1 || this.state.shieldTiers.reduce((a, b) => a + (b ?? 0), 0) >= 2;
+      return `戦力拡張 ${expanded ? 1 : 0}/1`;
+    }
+    if (step === 4) {
+      const used = this.tutUsedAutoOrBulk || this.state.waveHold;
+      return `快適機能 ${used ? 1 : 0}/1`;
+    }
+    if (this.state.wave === 10) {
+      return 'W10 小ボス決戦！';
+    }
+    return `現在 W${Math.min(10, this.state.wave)}/10`;
+  }
+
   private evaluateTutorial(): void {
     if (this.state.tutorialSkipped || this.state.tutorialStep >= 6) return;
 
+    const alreadyPassedW10 = this.state.highestWave >= 11 || this.state.totalDarkMatter > 0;
     let advanced = false;
     // Allow advancing through already-met steps smoothly
     for (let guard = 0; guard < 6; guard++) {
@@ -369,43 +396,47 @@ export class OrbitalInvadersGame {
       let rewardCr = 0;
       let rewardAlloy = 0;
       let rewardQuantum = 0;
+      let rewardPlasma = 0;
       let clearLabel = '';
 
       if (step === 0) {
         const upgradedBase = this.state.upgrades.damage > 1 || this.state.upgrades.fireRate > 1;
-        met = (this.tutManualShots >= 3 && upgradedBase) || this.state.highestWave >= 3;
-        rewardCr = 35;
-        clearLabel = 'MISSION 1 CLEAR! +35 CR';
+        met = (this.tutManualShots >= 3 && upgradedBase) || alreadyPassedW10;
+        rewardCr = 120;
+        clearLabel = 'MISSION 1 CLEAR! +120 CR';
       } else if (step === 1) {
         const hasDrone = this.state.droneTiers.reduce((a, b) => a + (b ?? 0), 0) >= 1;
-        met = hasDrone || this.tutCollectedDrop || this.state.highestWave >= 4;
-        rewardCr = 50;
-        rewardAlloy = 2;
-        clearLabel = 'MISSION 2 CLEAR! +50 CR / 装甲片×2';
-      } else if (step === 2) {
-        met = this.tutUsedBeam || this.state.highestWave >= 5;
-        rewardCr = 90;
-        clearLabel = 'MISSION 3 CLEAR! +90 CR';
-      } else if (step === 3) {
-        const expanded =
-          this.state.upgrades.multishot >= 1 ||
-          this.state.upgrades.shield > 1 ||
-          this.state.upgrades.creditAmp >= 1 ||
-          this.state.shieldTiers.reduce((a, b) => a + (b ?? 0), 0) >= 2;
-        met = this.tutUsedSnipe || expanded || this.state.highestWave >= 6;
-        rewardCr = 140;
-        rewardQuantum = 1;
-        clearLabel = 'MISSION 4 CLEAR! +140 CR / 量子コア×1';
-      } else if (step === 4) {
-        met = this.tutUsedAutoOrBulk || this.state.waveHold || this.state.highestWave >= 6;
+        met = hasDrone || alreadyPassedW10;
         rewardCr = 200;
-        clearLabel = 'MISSION 5 CLEAR! +200 CR';
-      } else if (step === 5) {
-        met = this.state.highestWave >= 11 || this.state.totalDarkMatter > 0;
-        rewardCr = 400;
+        rewardAlloy = 4;
+        clearLabel = 'MISSION 2 CLEAR! +200 CR / 装甲片×4';
+      } else if (step === 2) {
+        met = this.tutUsedBeam || alreadyPassedW10;
+        rewardCr = 300;
         rewardAlloy = 4;
         rewardQuantum = 2;
-        clearLabel = 'TUTORIAL COMPLETE! +400 CR / 素材ボーナス';
+        clearLabel = 'MISSION 3 CLEAR! +300 CR / 装甲片×4 / 量子×2';
+      } else if (step === 3) {
+        const expanded =
+          this.state.upgrades.multishot >= 1 || this.state.shieldTiers.reduce((a, b) => a + (b ?? 0), 0) >= 2;
+        met = expanded || alreadyPassedW10;
+        rewardCr = 500;
+        rewardAlloy = 4;
+        rewardQuantum = 2;
+        clearLabel = 'MISSION 4 CLEAR! +500 CR / 装甲片×4 / 量子×2';
+      } else if (step === 4) {
+        met = this.tutUsedAutoOrBulk || this.state.waveHold || alreadyPassedW10;
+        rewardCr = 800;
+        rewardAlloy = 4;
+        rewardQuantum = 1;
+        clearLabel = 'MISSION 5 CLEAR! +800 CR / 装甲片×4 / 量子×1';
+      } else if (step === 5) {
+        met = alreadyPassedW10;
+        rewardCr = 1000;
+        rewardAlloy = 6;
+        rewardQuantum = 3;
+        rewardPlasma = 1;
+        clearLabel = 'TUTORIAL COMPLETE! +1,000 CR / 豪華素材ボーナス';
       }
 
       if (!met) break;
@@ -420,12 +451,16 @@ export class OrbitalInvadersGame {
         this.state.materials.quantum += rewardQuantum;
         this.state.codex.materialsFound.quantum += rewardQuantum;
       }
+      if (rewardPlasma > 0) {
+        this.state.materials.plasma += rewardPlasma;
+        this.state.codex.materialsFound.plasma += rewardPlasma;
+      }
       this.pushFloatText({
         x: this.width / 2,
         y: this.height * 0.3,
         text: clearLabel,
         color: '#fde047',
-        life: 2.0
+        life: 2.2
       });
       if (step === 5) {
         this.sound.playAchievementFanfare();
@@ -940,8 +975,6 @@ export class OrbitalInvadersGame {
 
     this.addShake(isCrit ? 4.5 : 2.5, 0.1);
     this.sound.playSnipeShot(isCrit);
-    this.tutUsedSnipe = true;
-    this.evaluateTutorial();
   }
 
   public triggerOrbitalBeam(): void {
@@ -2006,8 +2039,6 @@ export class OrbitalInvadersGame {
           ? 'rare'
           : 'common'
     );
-    this.tutCollectedDrop = true;
-    this.evaluateTutorial();
     this.saveDirty = true;
   }
 
@@ -6534,6 +6565,7 @@ export class OrbitalInvadersGame {
         commanderRankTitle: rank.title,
         commanderRankColor: rank.color,
         activeSupplyEventLabel,
+        tutorialProgressText: this.getTutorialProgressText(),
         status: {
           cannonTier: this.state.cannonTier,
           baseDamage: Math.round(

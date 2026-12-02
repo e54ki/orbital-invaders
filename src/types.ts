@@ -519,6 +519,7 @@ export interface HudSnapshot {
   commanderRankTitle: string;
   commanderRankColor: string;
   activeSupplyEventLabel: string | null;
+  tutorialProgressText: string;
   pendingDarkMatter: number;
   waveBanner: string;
   cannonTier: number;
